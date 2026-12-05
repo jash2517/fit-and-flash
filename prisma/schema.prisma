@@ -1,0 +1,211 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  name         String
+  role         String   @default("SHOPPER") // SHOPPER | MERCHANT | SIMULATOR
+  demoPersona  String?  @unique // shopper-a | shopper-b | merchant
+  passwordHash String?
+  googleId     String?  @unique
+  location     String   @default("Indiranagar, Bengaluru")
+  hub          String   @default("Bengaluru Hub - Indiranagar")
+  createdAt    DateTime @default(now())
+
+  reservations    Reservation[]
+  orders          Order[]
+  returnRequests  ReturnRequest[]
+  waitlistEntries WaitlistEntry[]
+}
+
+model Product {
+  id              String   @id @default(uuid())
+  slug            String   @unique
+  title           String
+  brand           String
+  category        String   // t-shirts | hoodies | shirts | denim | sneakers
+  description     String
+  detailsJson     String   // JSON array of strings
+  image           String
+  galleryJson     String   // JSON array of strings
+  modelType       String   // apparel | hoodie | denim | sneaker | shirt
+  fabricSpec      String?
+  batchCode       String?
+  status          String   @default("live") // live | sold-out | local-vault
+  discount        Int?
+  hubLocation     String?
+  expressDelivery Boolean  @default(false)
+  dropEndTime     DateTime
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  variants     ProductVariant[]
+  reservations Reservation[]
+  orders       Order[]
+}
+
+model ProductVariant {
+  id                 String   @id @default(uuid())
+  productId          String
+  size               String
+  sku                String   @unique
+  pricePaise         Int
+  originalPricePaise Int?
+  availableStock     Int
+  initialStock       Int
+
+  product         Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  reservations    Reservation[]
+  orders          Order[]
+  ledgerEntries   InventoryLedger[]
+  waitlistEntries WaitlistEntry[]
+
+  @@unique([productId, size])
+}
+
+model Reservation {
+  id             String   @id @default(uuid())
+  userId         String
+  variantId      String
+  productId      String
+  size           String
+  pricePaise     Int
+  quantity       Int      @default(1)
+  status         String   @default("ACTIVE") // ACTIVE | CONSUMED | EXPIRED | CANCELLED
+  idempotencyKey String?
+  expiresAt      DateTime
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  product Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  order   Order?
+
+  @@unique([userId, idempotencyKey])
+  @@index([status, expiresAt])
+  @@index([userId, status])
+}
+
+model Order {
+  id                String   @id @default(uuid())
+  trackingId        String   @unique
+  reservationId     String   @unique
+  userId            String
+  variantId         String
+  productId         String
+  productTitle      String
+  productImage      String
+  size              String
+  pricePaise        Int
+  paymentMethod     String   // upi | card | cod
+  paymentDetails    String
+  paymentStatus     String   @default("PAID") // PAID | COD_PENDING | REFUNDED
+  fulfillmentStatus String   @default("CONFIRMED") // CONFIRMED | DISPATCHED | DELIVERED | RETURN_REQUESTED | RETURNED_TO_VAULT
+  hubLocation       String
+  rfidTag           String
+  source            String   @default("WEB") // WEB | SIMULATOR
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  reservation   Reservation    @relation(fields: [reservationId], references: [id])
+  user          User           @relation(fields: [userId], references: [id])
+  variant       ProductVariant @relation(fields: [variantId], references: [id])
+  product       Product        @relation(fields: [productId], references: [id])
+  returnRequest ReturnRequest?
+}
+
+model PaymentEvent {
+  id            String   @id @default(uuid())
+  eventKey      String   @unique
+  orderId       String?
+  reservationId String
+  amountPaise   Int
+  currency      String   @default("INR")
+  method        String
+  status        String   // CONFIRMED | REFUNDED
+  createdAt     DateTime @default(now())
+}
+
+model ReturnRequest {
+  id          String   @id @default(uuid())
+  orderId     String   @unique
+  userId      String
+  productId   String
+  variantId   String
+  size        String
+  pricePaise  Int
+  hubLocation String
+  rfidTag     String
+  condition   String   @default("Mint Unworn - Tag Verified")
+  status      String   @default("SCANNED_AND_ROUTED") // PENDING_SCAN | SCANNED_AND_ROUTED | MERCHANT_APPROVED | REJECTED
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  order        Order         @relation(fields: [orderId], references: [id])
+  user         User          @relation(fields: [userId], references: [id])
+  vaultListing VaultListing?
+}
+
+model VaultListing {
+  id                 String   @id @default(uuid())
+  sourceReturnId     String   @unique
+  productId          String
+  variantId          String
+  title              String
+  category           String
+  modelType          String
+  image              String
+  size               String
+  originalPricePaise Int
+  discountedPricePaise Int
+  discountPercent    Int      @default(10)
+  hubLocation        String
+  condition          String
+  availableStock     Int      @default(1)
+  createdAt          DateTime @default(now())
+
+  sourceReturn ReturnRequest @relation(fields: [sourceReturnId], references: [id])
+}
+
+model InventoryLedger {
+  id          String   @id @default(uuid())
+  variantId   String
+  action      String   // SEED | RESERVE | RELEASE | EXPIRE | SALE | RESTOCK | RETURN_APPROVE
+  delta       Int
+  actorId     String?
+  referenceId String?
+  note        String?
+  createdAt   DateTime @default(now())
+
+  variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+}
+
+model WaitlistEntry {
+  id        String   @id @default(uuid())
+  userId    String
+  variantId String
+  createdAt DateTime @default(now())
+
+  user    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, variantId])
+}
+
+model LiveEvent {
+  id        String   @id @default(uuid())
+  userLabel String
+  action    String
+  details   String
+  status    String   @default("info") // success | warn | info | urgent
+  source    String   @default("WEB") // WEB | SIMULATOR
+  createdAt DateTime @default(now())
+}

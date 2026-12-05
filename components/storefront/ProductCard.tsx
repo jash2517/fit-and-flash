@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { Product } from '@/types';
 import { useApp } from '@/context/AppContext';
 import {
@@ -21,10 +21,17 @@ export default function ProductCard({ product }: ProductCardProps) {
   const isVault = product.status === 'local-vault';
   const isLive = product.status === 'live' && !isSoldOut;
 
-  // Format countdown
-  const hours = Math.floor(product.countdownSeconds / 3600);
-  const minutes = Math.floor((product.countdownSeconds % 3600) / 60);
-  const seconds = product.countdownSeconds % 60;
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!isLive || product.dropEndTime <= Date.now()) return;
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [isLive, product.dropEndTime]);
+
+  const remainingSecs = Math.max(0, Math.floor((product.dropEndTime - nowMs) / 1000));
+  const hours = Math.floor(remainingSecs / 3600);
+  const minutes = Math.floor((remainingSecs % 3600) / 60);
+  const seconds = remainingSecs % 60;
   const countdownFormatted = `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
 
   const handlePrimaryAction = (e: React.MouseEvent) => {
@@ -83,7 +90,7 @@ export default function ProductCard({ product }: ProductCardProps) {
           </div>
 
           {/* Bottom Countdown Overlay */}
-          {isLive && product.countdownSeconds > 0 && (
+          {isLive && remainingSecs > 0 && (
             <div className="absolute bottom-2 left-2 right-2 px-2.5 py-1 rounded-full bg-black/85 backdrop-blur-md border border-white/10 flex items-center justify-between font-mono text-[11px]">
               <span className="text-[#86868b] flex items-center gap-1">
                 <Clock className="w-3 h-3 text-[#00d959]" />

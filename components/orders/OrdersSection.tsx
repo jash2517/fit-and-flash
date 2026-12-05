@@ -17,12 +17,13 @@ export default function OrdersSection() {
     orders,
     user,
     openReturnModal,
+    deliverOrderDemo,
     setLatestOrder,
     setIsWhatsAppOpen,
     setActiveSection,
   } = useApp();
 
-  const userOrders = orders.filter((o) => o.userRole === user.role || o.userRole === 'shopper-a');
+  const userOrders = orders;
 
   const handleOpenReceipt = (order: typeof orders[0]) => {
     setLatestOrder(order);
@@ -119,6 +120,16 @@ export default function OrdersSection() {
                       <MessageCircle className="w-3.5 h-3.5 text-[#25d366]" />
                       <span>WhatsApp Receipt</span>
                     </button>
+
+                    {order.status === 'Confirmed' && (
+                      <button
+                        type="button"
+                        onClick={() => deliverOrderDemo(order.id)}
+                        className="px-3.5 py-1.5 rounded-xl bg-[#CCFF00]/15 hover:bg-[#CCFF00]/25 text-[#CCFF00] border border-[#CCFF00]/30 font-mono text-xs font-semibold transition-colors"
+                      >
+                        [Demo: Mark Delivered]
+                      </button>
+                    )}
 
                     {isDelivered && order.canReturn && (
                       <button

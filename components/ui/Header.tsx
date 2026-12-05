@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '@/context/AppContext';
 import {
   Clock,
@@ -21,6 +21,18 @@ export default function Header() {
   } = useApp();
 
   const vaultCount = products.filter((p) => p.status === 'local-vault').length;
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!activeLock) return;
+    setNowMs(Date.now());
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [activeLock]);
+
+  const lockSecs = activeLock
+    ? Math.max(0, Math.floor((activeLock.expiresAt - nowMs) / 1000))
+    : 0;
 
   return (
     <header className="sticky top-0 z-40 w-full bg-[#111111]/95 backdrop-blur-md border-b border-white/10 select-none">
@@ -128,8 +140,8 @@ export default function Header() {
             >
               <Clock className="w-3 h-3" />
               <span>
-                Lock: {Math.floor(activeLock.remainingSeconds / 60)}:
-                {(activeLock.remainingSeconds % 60).toString().padStart(2, '0')}
+                Lock: {Math.floor(lockSecs / 60)}:
+                {(lockSecs % 60).toString().padStart(2, '0')}
               </span>
             </button>
           )}
@@ -137,10 +149,11 @@ export default function Header() {
           {user.role !== 'merchant' && (
             <button
               type="button"
-              onClick={() => setActiveSection('merchant')}
+              onClick={() => setIsAuthModalOpen(true)}
               className="hidden lg:flex items-center gap-1 text-[11px] font-mono text-[#86868b] hover:text-white px-2 py-1 rounded-lg bg-white/5 transition-colors"
+              title="Sign in as Merchant to access Ops Console"
             >
-              <span>Merchant View</span>
+              <span>Merchant Login</span>
             </button>
           )}
 

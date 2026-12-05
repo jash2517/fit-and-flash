@@ -22,21 +22,32 @@ export default function FitStudioModal() {
   if (!isFitStudioOpen || !selectedFitProduct) return null;
 
   const product = selectedFitProduct;
-  const currentSize = selectedSize || product.availableSizes[0] || 'L';
+  const firstInStockSize =
+    product.availableSizes.find((s) => (product.sizeStock?.[s] ?? product.stockCount) > 0) ||
+    product.availableSizes[0] ||
+    'L';
+  const currentSize =
+    selectedSize && product.availableSizes.includes(selectedSize)
+      ? selectedSize
+      : firstInStockSize;
 
   const fitResult = calculateFitMatch(product, currentSize, userDimensions);
   const isSneaker = product.modelType === 'sneaker';
-  const isSoldOut = product.status === 'sold-out' || product.stockCount <= 0;
+  const currentSizeStock = product.sizeStock?.[currentSize] ?? product.stockCount;
+  const isSoldOut = product.status === 'sold-out' || product.stockCount <= 0 || currentSizeStock <= 0;
 
-  const handleLockAndBuy = () => {
-    const res = lockStock(product, currentSize);
+  const handleLockAndBuy = async () => {
+    const res = await lockStock(product, currentSize);
     if (res.success) {
       setIsFitStudioOpen(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-md animate-fadeIn overflow-y-auto">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-md animate-fadeIn overflow-y-auto"
+      data-lenis-prevent
+    >
       <div className="relative w-full max-w-4xl bg-[#15151D] border border-white/10 rounded-2xl shadow-2xl overflow-hidden my-auto">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-3 border-b border-white/10 bg-black/30">
@@ -120,6 +131,8 @@ export default function FitStudioModal() {
                 <div className="flex flex-wrap gap-1.5">
                   {product.availableSizes.map((size) => {
                     const isSelected = size === currentSize;
+                    const sizeQty = product.sizeStock?.[size];
+                    const outOfStock = sizeQty !== undefined && sizeQty <= 0;
                     return (
                       <button
                         key={size}
@@ -128,10 +141,15 @@ export default function FitStudioModal() {
                         className={`min-w-[42px] py-1.5 px-2.5 rounded-lg font-mono text-xs font-bold transition-all border ${
                           isSelected
                             ? 'bg-[#FF5A1F] text-white border-[#FF5A1F] shadow-sm'
+                            : outOfStock
+                            ? 'bg-black/40 text-zinc-600 border-white/5 line-through'
                             : 'bg-white/5 text-zinc-300 border-white/10 hover:bg-white/10'
                         }`}
                       >
                         {size}
+                        {sizeQty !== undefined && (
+                          <span className="ml-1 text-[9px] opacity-75">({sizeQty})</span>
+                        )}
                       </button>
                     );
                   })}

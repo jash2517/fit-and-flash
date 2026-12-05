@@ -48,29 +48,22 @@ export const HERO_GRID_CONFIG = {
 };
 
 interface HeroGridBackgroundProps {
-  scrollY?: number;
-  pointerPos?: { x: number; y: number; isInside: boolean }; // Normalized -1 to +1
+  scrollYRef?: React.MutableRefObject<number>;
+  pointerRef?: React.MutableRefObject<{ x: number; y: number; isInside: boolean }>;
 }
 
 export default function HeroGridBackground({
-  scrollY = 0,
-  pointerPos = { x: 0, y: 0, isInside: false },
+  scrollYRef: externalScrollRef,
+  pointerRef: externalPointerRef,
 }: HeroGridBackgroundProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [hasWebGL, setHasWebGL] = useState<boolean>(true);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(false);
 
-  // References to pass state into the animation loop without re-instantiating Three.js
-  const scrollRef = useRef(scrollY);
-  const pointerRef = useRef(pointerPos);
-
-  useEffect(() => {
-    scrollRef.current = scrollY;
-  }, [scrollY]);
-
-  useEffect(() => {
-    pointerRef.current = pointerPos;
-  }, [pointerPos]);
+  const fallbackScrollRef = useRef(0);
+  const fallbackPointerRef = useRef({ x: 0, y: 0, isInside: false });
+  const scrollRef = externalScrollRef ?? fallbackScrollRef;
+  const pointerRef = externalPointerRef ?? fallbackPointerRef;
 
   useEffect(() => {
     // 1. Accessibility: prefers-reduced-motion check

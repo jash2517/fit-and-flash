@@ -96,3 +96,34 @@ p, span, li, button, input, label, div {
 ::-webkit-scrollbar-thumb:hover {
   background: #FF5A1F;
 }
+
+/* Sticky header anchor offset */
+[id] {
+  scroll-margin-top: 88px;
+}
+
+/* Kinetic Atelier Marquee */
+@keyframes marqueeScroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.animate-marquee {
+  display: inline-flex;
+  width: max-content;
+  animation: marqueeScroll 28s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee,
+  .animate-mascot-jump-smooth,
+  .animate-mascot-shadow-jump,
+  .animate-pulse,
+  .animate-ping {
+    animation: none !important;
+  }
+}

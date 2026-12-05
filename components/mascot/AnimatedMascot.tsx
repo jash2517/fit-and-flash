@@ -1,28 +1,33 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
 
 interface AnimatedMascotProps {
   className?: string;
   size?: number;
-  scrollY?: number; // for scroll-driven scrollytelling parallax
 }
 
 export default function AnimatedMascot({
   className = '',
-  size = 460,
-  scrollY = 0,
+  size = 380,
 }: AnimatedMascotProps) {
   const [isBlinking, setIsBlinking] = useState(false);
+  const outerRef = useRef<HTMLDivElement>(null);
 
   // Natural blink loop: blinks every 3.5 to 5.5 seconds
   useEffect(() => {
+    if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return;
+    }
     let blinkTimeout: NodeJS.Timeout;
+    let unblinkTimeout: NodeJS.Timeout;
     const scheduleNextBlink = () => {
       const delay = 3500 + Math.random() * 2000;
       blinkTimeout = setTimeout(() => {
         setIsBlinking(true);
-        setTimeout(() => {
+        unblinkTimeout = setTimeout(() => {
           setIsBlinking(false);
           scheduleNextBlink();
         }, 160);
@@ -30,27 +35,47 @@ export default function AnimatedMascot({
     };
 
     scheduleNextBlink();
-    return () => clearTimeout(blinkTimeout);
+    return () => {
+      clearTimeout(blinkTimeout);
+      clearTimeout(unblinkTimeout);
+    };
   }, []);
 
-  // Parallax scroll factor: as user scrolls down, mascot gains extra vertical float and gentle tilt
-  const scrollOffset = Math.min(scrollY * 0.35, 180);
-  const scrollScale = Math.max(0.85, 1 - scrollY * 0.0006);
+  // GSAP ScrollTrigger outer parallax (separate from inner jump keyframes)
+  useEffect(() => {
+    const el = outerRef.current;
+    if (!el || typeof window === 'undefined') return;
+    gsap.registerPlugin(ScrollTrigger);
+
+    const mm = gsap.matchMedia();
+    mm.add('(prefers-reduced-motion: no-preference)', () => {
+      gsap.to(el, {
+        y: 110,
+        scale: 0.88,
+        ease: 'none',
+        scrollTrigger: {
+          trigger: el,
+          start: 'top 25%',
+          end: 'bottom top',
+          scrub: true,
+        },
+      });
+    });
+
+    return () => mm.revert();
+  }, []);
 
   return (
     <div
+      ref={outerRef}
       className={`relative flex flex-col items-center justify-center select-none ${className}`}
-      style={{
-        transform: `translate3d(0, ${scrollOffset}px, 0) scale(${scrollScale})`,
-        transition: 'transform 0.1s cubic-bezier(0,0,0.2,1)',
-      }}
     >
       {/* Immersive Mascot Character Stage with Spring Jump Loop */}
       <div className="relative group cursor-pointer">
         {/* Soft atmospheric backlight against pure black */}
         <div
-          className="absolute inset-0 rounded-full blur-[80px] opacity-35 bg-gradient-to-b from-[#FF5A1F]/30 via-transparent to-transparent pointer-events-none"
-          style={{ transform: 'scale(1.2)' }}
+          className="absolute inset-0 rounded-full blur-[80px] opacity-40 bg-gradient-to-b from-[#FF5A1F]/35 via-[#721133]/20 to-transparent pointer-events-none"
+          style={{ transform: 'scale(1.25)' }}
         />
 
         {/* Mascot Character with Jump Animation */}

@@ -11,9 +11,10 @@ import {
   UserRole,
   PaymentMethod,
   FitDimensions,
-  FitCalculationResult
+  FitCalculationResult,
 } from '@/types';
-import { INITIAL_PRODUCTS, DEMO_USERS } from '@/data/initialProducts';
+import { DEMO_USERS } from '@/data/initialProducts';
+import { calculateFitEstimate } from '@/lib/domain/fitCalculator';
 
 interface Toast {
   id: string;
@@ -21,26 +22,40 @@ interface Toast {
   type: 'success' | 'warn' | 'error' | 'info';
 }
 
+export interface MerchantStats {
+  activeLocksCount: number;
+  totalRevenue: number;
+  conversionRate: number | null;
+  simulatorOrdersCount?: number;
+  vaultItemsCount: number;
+  soldOutCount: number;
+}
+
 interface AppContextType {
   // User & Auth
   user: UserProfile;
-  switchUserRole: (role: UserRole) => void;
+  isAuthenticated: boolean;
+  googleConfigured: boolean;
+  switchUserRole: (role: UserRole) => Promise<void>;
+  loginWithEmail: (email: string, password: string) => Promise<boolean>;
+  registerWithEmail: (name: string, email: string, password: string, hub: string) => Promise<boolean>;
+  logout: () => Promise<void>;
   isAuthModalOpen: boolean;
   setIsAuthModalOpen: (open: boolean) => void;
 
   // Products
   products: Product[];
-  setProducts: React.Dispatch<React.SetStateAction<Product[]>>;
-  updateProductStock: (productId: string, newStock: number) => void;
-  triggerFlashDrop: (productId: string, minutes: number) => void;
-  addNewProduct: (product: Omit<Product, 'id'>) => void;
-  joinWaitlist: (productId: string) => void;
+  isLoadingProducts: boolean;
+  refreshCatalog: () => Promise<void>;
+  updateProductStock: (productId: string, newStock: number) => Promise<void>;
+  triggerFlashDrop: (productId: string, minutes: number) => Promise<void>;
+  addNewProduct: (product: Omit<Product, 'id'>) => Promise<void>;
+  joinWaitlist: (productId: string, size?: string) => Promise<void>;
 
   // 10-Min Atomic Stock Locks
   activeLock: StockLock | null;
-  locks: StockLock[];
-  lockStock: (product: Product, size: string) => { success: boolean; message: string };
-  releaseLock: (lockId: string, reason?: string) => void;
+  lockStock: (product: Product, size: string) => Promise<{ success: boolean; message: string }>;
+  releaseLock: (lockId: string, reason?: string) => Promise<void>;
 
   // Checkout & Orders
   orders: Order[];
@@ -48,7 +63,8 @@ interface AppContextType {
   setIsCheckoutOpen: (open: boolean) => void;
   checkoutProduct: { product: Product; size: string } | null;
   setCheckoutProduct: (data: { product: Product; size: string } | null) => void;
-  completeCheckout: (method: PaymentMethod, details: string) => Order | null;
+  completeCheckout: (method: PaymentMethod, details: string) => Promise<Order | null>;
+  deliverOrderDemo: (orderId: string) => Promise<void>;
   latestOrder: Order | null;
   setLatestOrder: (order: Order | null) => void;
 
@@ -71,21 +87,16 @@ interface AppContextType {
   setIsReturnModalOpen: (open: boolean) => void;
   orderToReturn: Order | null;
   openReturnModal: (order: Order) => void;
-  submitReturnScan: (orderId: string, rfidTag: string) => void;
-  merchantApproveReturn: (returnId: string) => void;
+  submitReturnScan: (orderId: string, rfidTag: string) => Promise<boolean>;
+  merchantApproveReturn: (returnId: string) => Promise<void>;
 
   // Merchant Ops & Traffic Simulator
   trafficSimulatorRunning: boolean;
   toggleTrafficSimulator: () => void;
   events: LiveEvent[];
   clearEvents: () => void;
-  stats: {
-    activeLocksCount: number;
-    totalRevenue: number;
-    conversionRate: number;
-    vaultItemsCount: number;
-    soldOutCount: number;
-  };
+  stats: MerchantStats;
+  refreshMerchantMetrics: () => Promise<void>;
 
   // Toast notifications
   toasts: Toast[];
@@ -99,94 +110,62 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | null>(null);
 
-const STORAGE_KEYS = {
-  PRODUCTS: 'fitflash_products_v1',
-  LOCKS: 'fitflash_locks_v1',
-  ORDERS: 'fitflash_orders_v1',
-  RETURNS: 'fitflash_returns_v1',
-  EVENTS: 'fitflash_events_v1',
-  USER: 'fitflash_current_user_v1',
+const DEFAULT_DIMENSIONS: FitDimensions = {
+  chest: 100,
+  waist: 82,
+  height: 176,
+  footLength: 27.0,
+  footWidth: 10.0,
+  archHeight: 3.2,
 };
 
-// Initial sample orders for Aarav Sharma (one delivered, one in transit) so return flow is testable immediately
-const SAMPLE_INITIAL_ORDERS: Order[] = [
-  {
-    id: 'ORD-9821-X',
-    trackingId: 'FF-TRK-88192-BLR',
-    productId: 'ff-prod-01',
-    productTitle: 'Acid Wash Oversized Tee',
-    productImage: 'https://images.unsplash.com/photo-1521572267360-ee0c2909d518?auto=format&fit=crop&w=1000&q=80',
-    price: 1499,
-    size: 'L',
-    paymentMethod: 'upi',
-    paymentDetails: 'UPI: aarav@okhdfcbank (REF: 491028392019)',
-    status: 'Delivered',
-    createdAt: Date.now() - 1000 * 60 * 60 * 26,
-    hubLocation: 'Bengaluru Hub - Indiranagar',
-    userRole: 'shopper-a',
-    userPhone: '+91 98201 44810',
-    canReturn: true,
-    rfidTag: 'TAG-9842-TEE-L'
-  },
-  {
-    id: 'ORD-7419-B',
-    trackingId: 'FF-TRK-44219-MUM',
-    productId: 'ff-prod-04',
-    productTitle: 'Plum Armor Hoodie',
-    productImage: 'https://images.unsplash.com/photo-1556905055-8f358a7a47b2?auto=format&fit=crop&w=1000&q=80',
-    price: 2999,
-    size: 'XL',
-    paymentMethod: 'card',
-    paymentDetails: 'HDFC Card •••• 4242',
-    status: 'Dispatched (24h Express)',
-    createdAt: Date.now() - 1000 * 60 * 60 * 3,
-    hubLocation: 'Mumbai Hub - Bandra West',
-    userRole: 'shopper-a',
-    userPhone: '+91 98201 44810',
-    canReturn: false,
-    rfidTag: 'TAG-1102-HOD-XL'
-  }
-];
+function mapServerUserToProfile(u: {
+  name: string;
+  email: string;
+  role: string;
+  demoPersona?: string | null;
+  location: string;
+  hub: string;
+}): UserProfile {
+  const mappedRole: UserRole =
+    u.role === 'MERCHANT'
+      ? 'merchant'
+      : u.demoPersona === 'shopper-b'
+      ? 'shopper-b'
+      : 'shopper-a';
 
-export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Load user
+  return {
+    role: mappedRole,
+    name: u.name,
+    email: u.email,
+    phone: 'Session Verified',
+    avatar: '',
+    location: u.location,
+    hub: u.hub,
+  };
+}
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile>(DEMO_USERS['shopper-a']);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [googleConfigured, setGoogleConfigured] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
 
-  // Products
-  const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
-
-  // Locks
-  const [locks, setLocks] = useState<StockLock[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [isLoadingProducts, setIsLoadingProducts] = useState(true);
   const [activeLock, setActiveLock] = useState<StockLock | null>(null);
-
-  // Orders
-  const [orders, setOrders] = useState<Order[]>(SAMPLE_INITIAL_ORDERS);
-
-  // Returns
+  const [orders, setOrders] = useState<Order[]>([]);
   const [returns, setReturns] = useState<ReturnRequest[]>([]);
+  const [events, setEvents] = useState<LiveEvent[]>([]);
+  const [stats, setStats] = useState<MerchantStats>({
+    activeLocksCount: 0,
+    totalRevenue: 0,
+    conversionRate: null,
+    simulatorOrdersCount: 0,
+    vaultItemsCount: 0,
+    soldOutCount: 0,
+  });
 
-  // Live event terminal logs
-  const [events, setEvents] = useState<LiveEvent[]>([
-    {
-      id: 'evt-init-1',
-      timestamp: new Date().toLocaleTimeString(),
-      user: 'SYSTEM // HQ',
-      action: 'VAULT_PUBLISHED',
-      details: 'Flash&Fit High-Concurrency Engine Initialized. 18 drops loaded.',
-      status: 'info',
-    },
-    {
-      id: 'evt-init-2',
-      timestamp: new Date().toLocaleTimeString(),
-      user: 'Shopper_A91',
-      action: 'LOCK_STOCK',
-      details: 'Atomic 10-Min Lock placed on KABUKICHO OVERSIZED ACID-WASH TEE [Size L]',
-      status: 'success',
-    }
-  ]);
-
-  // Modals & Drawers
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [checkoutProduct, setCheckoutProduct] = useState<{ product: Product; size: string } | null>(null);
   const [latestOrder, setLatestOrder] = useState<Order | null>(null);
@@ -194,551 +173,391 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [isFitStudioOpen, setIsFitStudioOpen] = useState(false);
   const [selectedFitProduct, setSelectedFitProduct] = useState<Product | null>(null);
+  const [userDimensions, setUserDimensions] = useState<FitDimensions>(DEFAULT_DIMENSIONS);
 
   const [isReturnModalOpen, setIsReturnModalOpen] = useState(false);
   const [orderToReturn, setOrderToReturn] = useState<Order | null>(null);
 
-  // Body Dimensions
-  const [userDimensions, setUserDimensions] = useState<FitDimensions>({
-    chest: 104,
-    waist: 82,
-    height: 182,
-    footLength: 27.5,
-    footWidth: 10.2,
-    archHeight: 3.5,
-  });
-
-  // Traffic Simulator
   const [trafficSimulatorRunning, setTrafficSimulatorRunning] = useState(false);
-
-  // Toasts
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [activeSection, setActiveSection] = useState('storefront');
+  const [activeSection, setActiveSection] = useState<string>('storefront');
 
-  const addToast = useCallback((message: string, type: Toast['type'] = 'info') => {
-    const id = `toast-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
-    setToasts((prev) => [...prev, { id, message, type }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4500);
-  }, []);
+  const lockInFlightRef = useRef(false);
 
   const removeToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const addEvent = useCallback((event: Omit<LiveEvent, 'id' | 'timestamp'>) => {
-    const newEvt: LiveEvent = {
-      ...event,
-      id: `evt-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`,
-      timestamp: new Date().toLocaleTimeString(),
-    };
-    setEvents((prev) => [newEvt, ...prev.slice(0, 49)]); // keep last 50 events
+  const addToast = useCallback(
+    (message: string, type: Toast['type'] = 'info') => {
+      const id = typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setToasts((prev) => [...prev.slice(-3), { id, message, type }]);
+      setTimeout(() => removeToast(id), 4500);
+    },
+    [removeToast]
+  );
+
+  const refreshCatalog = useCallback(async () => {
+    try {
+      const res = await fetch('/api/products', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.products)) {
+        setProducts(data.products);
+      }
+    } catch {
+      // Keep current list on transient network error
+    } finally {
+      setIsLoadingProducts(false);
+    }
   }, []);
 
-  // Hydrate from localStorage on client mount
-  useEffect(() => {
+  const refreshReservationAndOrders = useCallback(async () => {
     try {
-      const storedProds = localStorage.getItem(STORAGE_KEYS.PRODUCTS);
-      if (storedProds) {
-        setProducts(JSON.parse(storedProds));
-      }
-      const storedOrders = localStorage.getItem(STORAGE_KEYS.ORDERS);
-      if (storedOrders) {
-        setOrders(JSON.parse(storedOrders));
-      }
-      const storedLocks = localStorage.getItem(STORAGE_KEYS.LOCKS);
-      if (storedLocks) {
-        const parsedLocks: StockLock[] = JSON.parse(storedLocks);
-        const now = Date.now();
-        // filter out expired
-        const validLocks = parsedLocks.filter((l) => l.expiresAt > now);
-        setLocks(validLocks);
-      }
-      const storedReturns = localStorage.getItem(STORAGE_KEYS.RETURNS);
-      if (storedReturns) {
-        setReturns(JSON.parse(storedReturns));
-      }
-      const storedUser = localStorage.getItem(STORAGE_KEYS.USER);
-      if (storedUser) {
-        const role = storedUser as UserRole;
-        if (DEMO_USERS[role]) {
-          setUser(DEMO_USERS[role]);
+      const [lockRes, ordersRes] = await Promise.all([
+        fetch('/api/reservations', { cache: 'no-store' }),
+        fetch('/api/orders', { cache: 'no-store' }),
+      ]);
+
+      if (lockRes.ok) {
+        const lockData = await lockRes.json();
+        setActiveLock(lockData.activeLock ?? null);
+        if (lockData.activeLock) {
+          setProducts((prev) => {
+            const matched = prev.find((p) => p.id === lockData.activeLock.productId);
+            if (matched) {
+              setCheckoutProduct({ product: matched, size: lockData.activeLock.size });
+            }
+            return prev;
+          });
         }
       }
-    } catch (err) {
-      console.error('LocalStorage hydration error:', err);
+
+      if (ordersRes.ok) {
+        const ordersData = await ordersRes.json();
+        if (Array.isArray(ordersData.orders)) {
+          setOrders(ordersData.orders);
+        }
+      }
+    } catch {
+      // Ignore transient errors
     }
   }, []);
 
-  // Save to localStorage when state changes
-  useEffect(() => {
+  const refreshMerchantMetrics = useCallback(async () => {
     try {
-      localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(products));
-    } catch {}
-  }, [products]);
+      const res = await fetch('/api/merchant/metrics', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.stats) setStats(data.stats);
+      if (Array.isArray(data.returns)) setReturns(data.returns);
+      if (Array.isArray(data.events)) setEvents(data.events);
+    } catch {
+      // Ignore
+    }
+  }, []);
 
+  // Bootstrap session + initial catalog from server
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(orders));
-    } catch {}
-  }, [orders]);
+    let cancelled = false;
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.LOCKS, JSON.stringify(locks));
-    } catch {}
-  }, [locks]);
+    async function bootstrap() {
+      try {
+        const sessionRes = await fetch('/api/auth/session', { cache: 'no-store' });
+        const sessionData = await sessionRes.json();
+        if (cancelled) return;
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.RETURNS, JSON.stringify(returns));
-    } catch {}
-  }, [returns]);
+        setGoogleConfigured(Boolean(sessionData.googleConfigured));
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.USER, user.role);
-    } catch {}
-  }, [user]);
-
-  // Keep activeLock in sync with current user's unexpired lock
-  useEffect(() => {
-    const userLock = locks.find((l) => l.userId === user.role && l.expiresAt > Date.now());
-    setActiveLock(userLock || null);
-  }, [locks, user.role]);
-
-  // 1-second countdown ticker for stock locks and drop timers
-  useEffect(() => {
-    const interval = setInterval(() => {
-      const now = Date.now();
-
-      // Check for expired locks
-      setLocks((prevLocks) => {
-        let changed = false;
-        const remaining: StockLock[] = [];
-        prevLocks.forEach((lock) => {
-          if (lock.expiresAt <= now) {
-            changed = true;
-            // Restore inventory atomically
-            setProducts((prevProds) =>
-              prevProds.map((p) => {
-                if (p.id === lock.productId) {
-                  return { ...p, stockCount: p.stockCount + 1 };
-                }
-                return p;
-              })
-            );
-            addEvent({
-              user: lock.userName,
-              action: 'LOCK_EXPIRED',
-              details: `10-min reservation expired for ${lock.productTitle}. Restored +1 to inventory.`,
-              status: 'warn',
-            });
-            if (lock.userId === user.role) {
-              addToast(`Stock reservation expired for ${lock.productTitle}. Item released.`, 'warn');
+        if (sessionData.user) {
+          const profile = mapServerUserToProfile(sessionData.user);
+          setUser(profile);
+          setIsAuthenticated(true);
+        } else {
+          // Auto-initialize default demo shopper session cookie for frictionless first-visit UX
+          const demoRes = await fetch('/api/auth/session', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ demoPersona: 'shopper-a' }),
+          });
+          if (demoRes.ok) {
+            const demoData = await demoRes.json();
+            if (demoData.user && !cancelled) {
+              setUser(mapServerUserToProfile(demoData.user));
+              setIsAuthenticated(true);
             }
-          } else {
-            remaining.push({
-              ...lock,
-              remainingSeconds: Math.max(0, Math.floor((lock.expiresAt - now) / 1000)),
-            });
           }
-        });
-        return changed ? remaining : remaining;
-      });
+        }
 
-      // Ticker for product countdowns
-      setProducts((prev) =>
-        prev.map((p) => {
-          if (p.status === 'live' && p.countdownSeconds > 0) {
-            return { ...p, countdownSeconds: Math.max(0, p.countdownSeconds - 1) };
-          }
-          return p;
-        })
-      );
-    }, 1000);
-
-    return () => clearInterval(interval);
-  }, [user.role, addEvent, addToast]);
-
-  // Dual-role switcher
-  const switchUserRole = useCallback((role: UserRole) => {
-    if (DEMO_USERS[role]) {
-      setUser(DEMO_USERS[role]);
-      addToast(`Switched profile to ${DEMO_USERS[role].name} (${role.toUpperCase()})`, 'success');
-      addEvent({
-        user: DEMO_USERS[role].name,
-        action: 'LOCK_STOCK',
-        details: `Active session swapped to [${role.toUpperCase()}]. Context re-synchronized.`,
-        status: 'info',
-      });
-      if (role === 'merchant') {
-        setActiveSection('merchant');
-      } else {
-        setActiveSection('storefront');
+        await refreshCatalog();
+        await refreshReservationAndOrders();
+      } catch {
+        setIsLoadingProducts(false);
       }
     }
-  }, [addToast, addEvent]);
 
-  // 10-Minute Atomic Stock Lock
-  const lockStock = useCallback(
-    (product: Product, size: string): { success: boolean; message: string } => {
-      if (product.stockCount <= 0) {
-        addToast(`Drop is currently Sold Out! Join the waitlist.`, 'warn');
-        return { success: false, message: 'Sold out' };
+    bootstrap();
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshCatalog, refreshReservationAndOrders]);
+
+  // Load merchant telemetry whenever user enters merchant role/section
+  useEffect(() => {
+    if (user.role === 'merchant') {
+      refreshMerchantMetrics();
+    }
+  }, [user.role, activeSection, refreshMerchantMetrics]);
+
+  // Real HTTP Traffic Simulator loop (Merchant only)
+  useEffect(() => {
+    if (!trafficSimulatorRunning || user.role !== 'merchant') return;
+
+    const timer = setInterval(async () => {
+      try {
+        await fetch('/api/merchant/simulator', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ burstSize: 3 }),
+        });
+        await Promise.all([refreshCatalog(), refreshMerchantMetrics()]);
+      } catch {
+        // Ignore transient network errors during sim
+      }
+    }, 3500);
+
+    return () => clearInterval(timer);
+  }, [trafficSimulatorRunning, user.role, refreshCatalog, refreshMerchantMetrics]);
+
+  const switchUserRole = useCallback(
+    async (role: UserRole) => {
+      const res = await fetch('/api/auth/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ demoPersona: role }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        addToast(data?.error?.message || 'Failed to switch account.', 'error');
+        return;
       }
 
-      // Check if user already holds a lock for this item
-      const existing = locks.find((l) => l.productId === product.id && l.userId === user.role);
-      if (existing) {
+      const profile = mapServerUserToProfile(data.user);
+      setUser(profile);
+      setIsAuthenticated(true);
+      setActiveLock(null);
+      setCheckoutProduct(null);
+      setIsCheckoutOpen(false);
+      setUserDimensions(DEFAULT_DIMENSIONS);
+      setActiveSection(role === 'merchant' ? 'merchant' : 'storefront');
+      addToast(`Signed in as ${profile.name}`, 'info');
+
+      await Promise.all([refreshCatalog(), refreshReservationAndOrders()]);
+      if (role === 'merchant') {
+        await refreshMerchantMetrics();
+      }
+    },
+    [addToast, refreshCatalog, refreshReservationAndOrders, refreshMerchantMetrics]
+  );
+
+  const loginWithEmail = useCallback(
+    async (email: string, password: string): Promise<boolean> => {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        addToast(data?.error?.message || 'Invalid credentials.', 'error');
+        return false;
+      }
+
+      const profile = mapServerUserToProfile(data.user);
+      setUser(profile);
+      setIsAuthenticated(true);
+      setActiveLock(null);
+      setCheckoutProduct(null);
+      setIsCheckoutOpen(false);
+      setActiveSection(profile.role === 'merchant' ? 'merchant' : 'storefront');
+      addToast(`Welcome back, ${profile.name}!`, 'success');
+      await Promise.all([refreshCatalog(), refreshReservationAndOrders()]);
+      return true;
+    },
+    [addToast, refreshCatalog, refreshReservationAndOrders]
+  );
+
+  const registerWithEmail = useCallback(
+    async (name: string, email: string, password: string, hub: string): Promise<boolean> => {
+      const res = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, email, password, hub }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        addToast(data?.error?.message || 'Registration failed.', 'error');
+        return false;
+      }
+
+      const profile = mapServerUserToProfile(data.user);
+      setUser(profile);
+      setIsAuthenticated(true);
+      setActiveLock(null);
+      setCheckoutProduct(null);
+      setIsCheckoutOpen(false);
+      addToast(`Account created for ${profile.name}!`, 'success');
+      await Promise.all([refreshCatalog(), refreshReservationAndOrders()]);
+      return true;
+    },
+    [addToast, refreshCatalog, refreshReservationAndOrders]
+  );
+
+  const logout = useCallback(async () => {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    setIsAuthenticated(false);
+    setActiveLock(null);
+    setOrders([]);
+    setCheckoutProduct(null);
+    setIsCheckoutOpen(false);
+    setTrafficSimulatorRunning(false);
+    addToast('Signed out.', 'info');
+  }, [addToast]);
+
+  const lockStock = useCallback(
+    async (product: Product, size: string): Promise<{ success: boolean; message: string }> => {
+      if (lockInFlightRef.current) {
+        return { success: false, message: 'Lock request already in progress.' };
+      }
+      lockInFlightRef.current = true;
+      try {
+        const idempotencyKey =
+          typeof crypto !== 'undefined' && crypto.randomUUID
+            ? `lock-${crypto.randomUUID()}`
+            : `lock-${Date.now()}`;
+
+        const res = await fetch('/api/reservations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ productId: product.id, size, idempotencyKey }),
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+          const msg = data?.error?.message || 'Could not reserve stock.';
+          addToast(msg, 'error');
+          await refreshCatalog();
+          return { success: false, message: msg };
+        }
+
+        setActiveLock(data.reservation);
         setCheckoutProduct({ product, size });
         setIsCheckoutOpen(true);
-        addToast(`Resuming your active 10:00 lock for ${product.title}`, 'info');
-        return { success: true, message: 'Lock active' };
+        addToast(`Locked ${product.title} (${size}) for 10 minutes!`, 'success');
+        await refreshCatalog();
+        return { success: true, message: 'Stock locked for 10 minutes' };
+      } catch {
+        addToast('Network error while locking stock.', 'error');
+        return { success: false, message: 'Network error' };
+      } finally {
+        lockInFlightRef.current = false;
       }
-
-      const lockedAt = Date.now();
-      const expiresAt = lockedAt + 10 * 60 * 1000; // precisely 10 minutes
-
-      const newLock: StockLock = {
-        id: `lock-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-        productId: product.id,
-        productTitle: product.title,
-        productImage: product.image,
-        price: product.price,
-        size,
-        userId: user.role,
-        userName: user.name,
-        lockedAt,
-        expiresAt,
-        remainingSeconds: 600,
-      };
-
-      // Atomic stock reduction
-      setProducts((prev) =>
-        prev.map((p) => {
-          if (p.id === product.id) {
-            const nextCount = Math.max(0, p.stockCount - 1);
-            return {
-              ...p,
-              stockCount: nextCount,
-              status: nextCount === 0 ? 'sold-out' : p.status,
-            };
-          }
-          return p;
-        })
-      );
-
-      setLocks((prev) => [...prev, newLock]);
-      setActiveLock(newLock);
-      setCheckoutProduct({ product, size });
-      setIsCheckoutOpen(true);
-
-      addEvent({
-        user: user.name,
-        action: 'LOCK_STOCK',
-        details: `Zero-Oversell Lock initialized: ${product.title} (${size}). 10:00 timer active.`,
-        status: 'success',
-      });
-
-      addToast(`10:00 Stock Lock Secured for ${product.title}!`, 'success');
-      return { success: true, message: 'Stock locked' };
     },
-    [locks, user, addEvent, addToast]
+    [addToast, refreshCatalog]
   );
 
   const releaseLock = useCallback(
-    (lockId: string, reason = 'User cancelled') => {
-      setLocks((prev) => {
-        const target = prev.find((l) => l.id === lockId);
-        if (!target) return prev;
-
-        // Restore stock atomically
-        setProducts((prods) =>
-          prods.map((p) => {
-            if (p.id === target.productId) {
-              return {
-                ...p,
-                stockCount: p.stockCount + 1,
-                status: p.status === 'sold-out' ? 'live' : p.status,
-              };
-            }
-            return p;
-          })
-        );
-
-        addEvent({
-          user: target.userName,
-          action: 'LOCK_EXPIRED',
-          details: `Lock released (${reason}) on ${target.productTitle}. Inventory restored.`,
-          status: 'warn',
-        });
-
-        return prev.filter((l) => l.id !== lockId);
-      });
-
-      if (activeLock?.id === lockId) {
-        setActiveLock(null);
-      }
-      setIsCheckoutOpen(false);
-      addToast(`Lock released. Inventory returned to pool.`, 'info');
-    },
-    [activeLock, addEvent, addToast]
-  );
-
-  // Complete Payment & Checkout
-  const completeCheckout = useCallback(
-    (method: PaymentMethod, details: string): Order | null => {
-      if (!checkoutProduct) return null;
-
-      const { product, size } = checkoutProduct;
-      const trackingId = `FF-TRK-${Math.floor(10000 + Math.random() * 90000)}-${user.role === 'shopper-a' ? 'A' : 'B'}`;
-      const orderId = `ORD-${Math.floor(1000 + Math.random() * 9000)}-${Date.now().toString().slice(-4)}`;
-
-      const newOrder: Order = {
-        id: orderId,
-        trackingId,
-        productId: product.id,
-        productTitle: product.title,
-        productImage: product.image,
-        price: product.price,
-        size,
-        paymentMethod: method,
-        paymentDetails: details,
-        status: 'Delivered', // Set as delivered so return can be tested immediately, or express dispatched
-        createdAt: Date.now(),
-        hubLocation: product.hubLocation || user.hub || 'Hub #4 - Central District',
-        userRole: user.role,
-        userPhone: user.phone,
-        canReturn: true,
-        rfidTag: `RFID-${Math.floor(1000 + Math.random() * 9000)}-${product.batchCode || 'STD'}-${size}`
-      };
-
-      setOrders((prev) => [newOrder, ...prev]);
-      setLatestOrder(newOrder);
-
-      // Remove the lock
-      if (activeLock) {
-        setLocks((prev) => prev.filter((l) => l.id !== activeLock.id));
-        setActiveLock(null);
-      }
-
-      setIsCheckoutOpen(false);
-      setIsWhatsAppOpen(true); // Open simulated WhatsApp notification drawer
-
-      addEvent({
-        user: user.name,
-        action: 'CHECKOUT_SUCCESS',
-        details: `Payment confirmed via ${method.toUpperCase()} (₹${product.price}) for ${product.title}. Tracking: ${trackingId}`,
-        status: 'success',
-      });
-
-      addToast(`Order Confirmed! WhatsApp receipt generated.`, 'success');
-      return newOrder;
-    },
-    [checkoutProduct, user, activeLock, addEvent, addToast]
-  );
-
-  // Return Tag Scan & Verification (Shopper)
-  const openReturnModal = useCallback((order: Order) => {
-    setOrderToReturn(order);
-    setIsReturnModalOpen(true);
-  }, []);
-
-  const submitReturnScan = useCallback(
-    (orderId: string, rfidTag: string) => {
-      const order = orders.find((o) => o.id === orderId);
-      if (!order) return;
-
-      const hubTarget = order.hubLocation || 'Hub #4 - Central District';
-
-      // Update order status
-      setOrders((prev) =>
-        prev.map((o) => {
-          if (o.id === orderId) {
-            return {
-              ...o,
-              status: 'Return Requested',
-              tagScanVerified: true,
-              canReturn: false,
-            };
-          }
-          return o;
-        })
-      );
-
-      // Create return request for merchant
-      const newReturn: ReturnRequest = {
-        id: `ret-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-        orderId,
-        productId: order.productId,
-        productTitle: order.productTitle,
-        productImage: order.productImage,
-        size: order.size,
-        price: order.price,
-        shopperId: user.name,
-        hubLocation: hubTarget,
-        rfidTag: rfidTag || order.rfidTag || `RFID-SCAN-VERIFIED`,
-        condition: 'Mint / Unworn (Verified Tag Attached)',
-        status: 'scanned_and_routed',
-        timestamp: Date.now(),
-      };
-
-      setReturns((prev) => [newReturn, ...prev]);
-
-      addEvent({
-        user: user.name,
-        action: 'RETURN_SCAN',
-        details: `RFID Tag Verified [${newReturn.rfidTag}]. Routed to ${hubTarget}. Awaiting Merchant Approval.`,
-        status: 'urgent',
-      });
-
-      addToast(`Tag scanned & verified! Routed to ${hubTarget}.`, 'success');
-      setIsReturnModalOpen(false);
-    },
-    [orders, user, addEvent, addToast]
-  );
-
-  // Merchant Approves Return -> Publishes directly to Local Vault with 10% discount!
-  const merchantApproveReturn = useCallback(
-    (returnId: string) => {
-      const ret = returns.find((r) => r.id === returnId);
-      if (!ret) return;
-
-      const discountedPrice = Math.round(ret.price * 0.9); // 10% off
-
-      // Create or update in products
-      const newVaultProduct: Product = {
-        id: `vault-ret-${Date.now()}`,
-        title: `${ret.productTitle} [LOCAL VAULT]`,
-        brand: 'VERIFIED LOCAL VAULT',
-        category: 't-shirts', // fallback or lookup
-        price: discountedPrice,
-        originalPrice: ret.price,
-        stockCount: 1,
-        initialStock: 1,
-        status: 'local-vault',
-        discount: 10,
-        hubLocation: ret.hubLocation,
-        expressDelivery: true,
-        image: ret.productImage,
-        gallery: [ret.productImage],
-        countdownSeconds: 86400,
-        dropEndTime: Date.now() + 86400 * 1000,
-        description: `Inspected and tag-verified local return from ${ret.shopperId}. Restocked at ${ret.hubLocation}. 10% Local Hub Discount with 24h express dispatch.`,
-        details: [
-          'At Local Vendor Near You • Express 24h Delivery',
-          '10% Local Hub Discount',
-          'Authenticated by Hub Inspector',
-          `Size: ${ret.size}`
-        ],
-        modelType: 'apparel',
-        availableSizes: [ret.size],
-        batchCode: ret.rfidTag,
-      };
-
-      setProducts((prev) => [newVaultProduct, ...prev]);
-
-      // Update return state
-      setReturns((prev) =>
-        prev.map((r) => (r.id === returnId ? { ...r, status: 'merchant_approved' } : r))
-      );
-
-      // Update corresponding order status
-      setOrders((prev) =>
-        prev.map((o) => (o.id === ret.orderId ? { ...o, status: 'Returned to Vault' } : o))
-      );
-
-      addEvent({
-        user: 'Merchant Ops',
-        action: 'VAULT_PUBLISHED',
-        details: `Approved & Restocked to Local Vault: ${ret.productTitle} (10% off at ${ret.hubLocation})`,
-        status: 'success',
-      });
-
-      addToast(`Item published to Local Vault at 10% discount!`, 'success');
-    },
-    [returns, addEvent, addToast]
-  );
-
-  // 3D Fit calculation engine
-  const calculateFitMatch = useCallback(
-    (product: Product, size: string, dimensions: FitDimensions): FitCalculationResult => {
-      // Base sizing matrix
-      const sizeIndex = ['S', 'M', 'L', 'XL', 'XXL'].indexOf(size.toUpperCase());
-      const standardChest = 92 + (sizeIndex === -1 ? 2 : sizeIndex) * 6; // S=92, M=98, L=104, XL=110, XXL=116
-      const standardWaist = 74 + (sizeIndex === -1 ? 2 : sizeIndex) * 5; // S=74, M=79, L=84, XL=89, XXL=94
-
-      if (product.modelType === 'sneaker') {
-        const shoeSizeNum = parseFloat(size.replace(/[^0-9.]/g, '')) || 9;
-        const targetFootLength = 22 + shoeSizeNum * 0.65;
-        const diff = Math.abs((dimensions.footLength || 27.5) - targetFootLength);
-        const score = Math.max(72, Math.min(99, Math.round(100 - diff * 12)));
-
-        if (diff < 0.5) {
-          return {
-            score,
-            verdict: 'ideal',
-            verdictText: `${score}% Match — True to Size`,
-            tensionColor: 'green',
-            tensionZones: { chestTension: 0.5, waistTension: 0.5, shouldersTension: 0.5 },
-          };
-        } else if ((dimensions.footLength || 27.5) > targetFootLength) {
-          return {
-            score,
-            verdict: 'tight',
-            verdictText: `${score}% Match — Snug Toe Box (Consider +0.5)`,
-            tensionColor: 'red',
-            tensionZones: { chestTension: 0.85, waistTension: 0.8, shouldersTension: 0.9 },
-          };
-        } else {
-          return {
-            score,
-            verdict: 'relaxed',
-            verdictText: `${score}% Match — Generous Room`,
-            tensionColor: 'blue',
-            tensionZones: { chestTension: 0.25, waistTension: 0.3, shouldersTension: 0.2 },
-          };
+    async (lockId: string, reason = 'Released by shopper') => {
+      try {
+        const res = await fetch(`/api/reservations/${lockId}/cancel`, { method: 'POST' });
+        if (res.ok) {
+          setActiveLock(null);
+          setCheckoutProduct(null);
+          setIsCheckoutOpen(false);
+          addToast(reason, 'info');
+          await refreshCatalog();
         }
-      }
-
-      // Apparel tension
-      const chestDelta = dimensions.chest - standardChest;
-      const waistDelta = dimensions.waist - standardWaist;
-      const totalDelta = Math.abs(chestDelta) + Math.abs(waistDelta);
-      const score = Math.max(68, Math.min(98, Math.round(100 - totalDelta * 1.8)));
-
-      const chestTension = Math.max(0.1, Math.min(1.0, 0.5 + chestDelta * 0.04));
-      const waistTension = Math.max(0.1, Math.min(1.0, 0.5 + waistDelta * 0.04));
-
-      if (totalDelta <= 4) {
-        return {
-          score,
-          verdict: 'ideal',
-          verdictText: `${score}% Match — Ideal Boxy Fit`,
-          tensionColor: 'green',
-          tensionZones: { chestTension, waistTension, shouldersTension: 0.5 },
-        };
-      } else if (chestDelta > 4 || waistDelta > 4) {
-        return {
-          score,
-          verdict: 'tight',
-          verdictText: `${score}% Match — Form-Fitting / Tight Zone`,
-          tensionColor: 'red',
-          tensionZones: { chestTension, waistTension, shouldersTension: 0.85 },
-        };
-      } else {
-        return {
-          score,
-          verdict: 'relaxed',
-          verdictText: `${score}% Match — Relaxed Oversized Drape`,
-          tensionColor: 'blue',
-          tensionZones: { chestTension, waistTension, shouldersTension: 0.25 },
-        };
+      } catch {
+        addToast('Could not release reservation.', 'error');
       }
     },
-    []
+    [addToast, refreshCatalog]
+  );
+
+  const completeCheckout = useCallback(
+    async (method: PaymentMethod, details: string): Promise<Order | null> => {
+      if (!activeLock) {
+        addToast('A valid 10-minute stock lock is required to checkout.', 'error');
+        return null;
+      }
+
+      try {
+        const res = await fetch(`/api/reservations/${activeLock.id}/checkout`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            method,
+            paymentDetails: details,
+            idempotencyKey: `chk-${activeLock.id}`,
+          }),
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+          addToast(data?.error?.message || 'Checkout failed.', 'error');
+          await Promise.all([refreshCatalog(), refreshReservationAndOrders()]);
+          return null;
+        }
+
+        const order: Order = data.order;
+        setActiveLock(null);
+        setCheckoutProduct(null);
+        setIsCheckoutOpen(false);
+        setLatestOrder(order);
+        setIsWhatsAppOpen(true);
+        addToast(`Order confirmed! Tracking: ${order.trackingId}`, 'success');
+        await Promise.all([refreshCatalog(), refreshReservationAndOrders()]);
+        return order;
+      } catch {
+        addToast('Network error during checkout.', 'error');
+        return null;
+      }
+    },
+    [activeLock, addToast, refreshCatalog, refreshReservationAndOrders]
+  );
+
+  const deliverOrderDemo = useCallback(
+    async (orderId: string) => {
+      const res = await fetch(`/api/orders/${orderId}/deliver`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) {
+        addToast(data?.error?.message || 'Could not update delivery status.', 'error');
+        return;
+      }
+      addToast('Order marked Delivered — eligible for Local Vault return!', 'success');
+      await refreshReservationAndOrders();
+    },
+    [addToast, refreshReservationAndOrders]
+  );
+
+  const joinWaitlist = useCallback(
+    async (productId: string, size?: string) => {
+      const res = await fetch('/api/waitlist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ productId, size }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        addToast(data?.error?.message || 'Could not join waitlist.', 'error');
+        return;
+      }
+      addToast(data.message, data.alreadyOnWaitlist ? 'info' : 'success');
+      await refreshCatalog();
+    },
+    [addToast, refreshCatalog]
   );
 
   const openFitStudio = useCallback((product: Product) => {
@@ -746,268 +565,138 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setIsFitStudioOpen(true);
   }, []);
 
-  // Join waitlist
-  const joinWaitlist = useCallback(
-    (productId: string) => {
-      setProducts((prev) =>
-        prev.map((p) => {
-          if (p.id === productId) {
-            return {
-              ...p,
-              waitlistCount: (p.waitlistCount || 0) + 1,
-            };
-          }
-          return p;
-        })
-      );
-      addEvent({
-        user: user.name,
-        action: 'WAITLIST_JOIN',
-        details: `Subscribed to priority restock notification.`,
-        status: 'info',
-      });
-      addToast(`Joined Waitlist! You will be notified via SMS/WhatsApp first.`, 'success');
+  const calculateFitMatch = useCallback(
+    (product: Product, size: string, dimensions: FitDimensions): FitCalculationResult => {
+      return calculateFitEstimate(product.modelType, size, dimensions);
     },
-    [user, addEvent, addToast]
+    []
   );
 
-  // Merchant Product Controls
-  const updateProductStock = useCallback(
-    (productId: string, newStock: number) => {
-      setProducts((prev) =>
-        prev.map((p) => {
-          if (p.id === productId) {
-            return {
-              ...p,
-              stockCount: Math.max(0, newStock),
-              status: newStock === 0 ? 'sold-out' : p.status === 'sold-out' ? 'live' : p.status,
-            };
-          }
-          return p;
-        })
-      );
-      addToast(`Inventory updated to ${newStock} units`, 'info');
+  const openReturnModal = useCallback((order: Order) => {
+    setOrderToReturn(order);
+    setIsReturnModalOpen(true);
+  }, []);
+
+  const submitReturnScan = useCallback(
+    async (orderId: string, rfidTag: string): Promise<boolean> => {
+      const res = await fetch(`/api/orders/${orderId}/returns`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rfidTag }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        addToast(data?.error?.message || 'Return verification failed.', 'error');
+        return false;
+      }
+      setIsReturnModalOpen(false);
+      addToast('RFID Tag verified! Routed to Local City Hub for merchant approval.', 'success');
+      await refreshReservationAndOrders();
+      return true;
     },
-    [addToast]
+    [addToast, refreshReservationAndOrders]
+  );
+
+  const merchantApproveReturn = useCallback(
+    async (returnId: string) => {
+      const res = await fetch(`/api/merchant/returns/${returnId}/approve`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) {
+        addToast(data?.error?.message || 'Could not approve return.', 'error');
+        return;
+      }
+      addToast('Return approved and published to Local Vault (-10% off)!', 'success');
+      await Promise.all([refreshCatalog(), refreshMerchantMetrics()]);
+    },
+    [addToast, refreshCatalog, refreshMerchantMetrics]
+  );
+
+  const updateProductStock = useCallback(
+    async (productId: string, newStock: number) => {
+      const res = await fetch(`/api/merchant/products/${productId}/stock`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stockCount: newStock }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        addToast(data?.error?.message || 'Failed to update stock.', 'error');
+        return;
+      }
+      addToast('Inventory updated in database.', 'success');
+      await Promise.all([refreshCatalog(), refreshMerchantMetrics()]);
+    },
+    [addToast, refreshCatalog, refreshMerchantMetrics]
   );
 
   const triggerFlashDrop = useCallback(
-    (productId: string, minutes: number) => {
-      const seconds = minutes * 60;
-      setProducts((prev) =>
-        prev.map((p) => {
-          if (p.id === productId) {
-            return {
-              ...p,
-              status: 'live',
-              countdownSeconds: seconds,
-              dropEndTime: Date.now() + seconds * 1000,
-            };
-          }
-          return p;
-        })
-      );
-      addToast(`Triggered ${minutes}m Flash Drop Countdown!`, 'success');
-      addEvent({
-        user: 'Merchant Ops',
-        action: 'LOCK_STOCK',
-        details: `Flash Drop countdown armed (${minutes} mins remaining).`,
-        status: 'urgent',
+    async (productId: string, minutes: number) => {
+      const res = await fetch(`/api/merchant/products/${productId}/stock`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ triggerMinutes: minutes }),
       });
+      if (res.ok) {
+        addToast(`Flash drop timer extended by ${minutes}m!`, 'info');
+        await refreshCatalog();
+      }
     },
-    [addToast, addEvent]
+    [addToast, refreshCatalog]
   );
 
   const addNewProduct = useCallback(
-    (newP: Omit<Product, 'id'>) => {
-      const product: Product = {
-        ...newP,
-        id: `ff-custom-${Date.now()}`,
-      };
-      setProducts((prev) => [product, ...prev]);
-      addToast(`New drop "${product.title}" created!`, 'success');
+    async (newProd: Omit<Product, 'id'>) => {
+      const res = await fetch('/api/merchant/products', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newProd),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        addToast(data?.error?.message || 'Could not create drop.', 'error');
+        return;
+      }
+      addToast(`Created new drop: ${data.product.title}`, 'success');
+      await Promise.all([refreshCatalog(), refreshMerchantMetrics()]);
     },
-    [addToast]
+    [addToast, refreshCatalog, refreshMerchantMetrics]
   );
 
-  // Live Traffic Simulator Engine
   const toggleTrafficSimulator = useCallback(() => {
     setTrafficSimulatorRunning((prev) => {
       const next = !prev;
       addToast(
-        next ? 'High-Concurrency Traffic Simulator STARTED' : 'Traffic Simulator STOPPED',
-        next ? 'success' : 'warn'
+        next ? 'Live HTTP Traffic Simulator started' : 'Traffic Simulator paused',
+        next ? 'info' : 'warn'
       );
-      addEvent({
-        user: 'TRAFFIC_ENGINE',
-        action: 'LOCK_STOCK',
-        details: next
-          ? 'Spawning simulated concurrent shoppers (500–1200 req/sec profile)...'
-          : 'Simulation halted. Workers returned to standby.',
-        status: next ? 'urgent' : 'info',
-      });
       return next;
     });
-  }, [addToast, addEvent]);
+  }, [addToast]);
 
-  // Traffic Simulator Worker
-  const simulatorRef = useRef<NodeJS.Timeout | null>(null);
-
-  useEffect(() => {
-    if (!trafficSimulatorRunning) {
-      if (simulatorRef.current) clearInterval(simulatorRef.current);
-      return;
-    }
-
-    simulatorRef.current = setInterval(() => {
-      const simulatedShoppers = [
-        'HypeBeast_99',
-        'TokyoRider_X',
-        'SeoulDrip_01',
-        'BerlinCyber_4',
-        'VibeCheck_88',
-        'NeoSamurai_7',
-        'ArchivalCollector',
-        'D2CSpeed_55'
-      ];
-      const randomShopper = simulatedShoppers[Math.floor(Math.random() * simulatedShoppers.length)];
-
-      // Pick an action type:
-      // 0: Lock an item
-      // 1: Checkout an active lock
-      // 2: Join waitlist
-      const actionRoll = Math.random();
-
-      setProducts((currentProducts) => {
-        const availableItems = currentProducts.filter((p) => p.status === 'live' && p.stockCount > 0);
-        const soldOutItems = currentProducts.filter((p) => p.status === 'sold-out');
-
-        if (actionRoll < 0.55 && availableItems.length > 0) {
-          // Lock stock
-          const item = availableItems[Math.floor(Math.random() * availableItems.length)];
-          const size = item.availableSizes[Math.floor(Math.random() * item.availableSizes.length)];
-
-          const simLock: StockLock = {
-            id: `sim-lock-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-            productId: item.id,
-            productTitle: item.title,
-            productImage: item.image,
-            price: item.price,
-            size,
-            userId: `sim-${Math.random().toString(36).substring(2, 6)}`,
-            userName: randomShopper,
-            lockedAt: Date.now(),
-            expiresAt: Date.now() + 600 * 1000,
-            remainingSeconds: 600,
-          };
-
-          setLocks((l) => [...l, simLock]);
-
-          addEvent({
-            user: randomShopper,
-            action: 'LOCK_STOCK',
-            details: `Atomic Lock placed on ${item.title} [Size ${size}]. Inventory reserved.`,
-            status: 'info',
-          });
-
-          return currentProducts.map((p) => {
-            if (p.id === item.id) {
-              const newCount = Math.max(0, p.stockCount - 1);
-              return {
-                ...p,
-                stockCount: newCount,
-                status: newCount === 0 ? 'sold-out' : p.status,
-              };
-            }
-            return p;
-          });
-        } else if (actionRoll < 0.85) {
-          // Complete a checkout from existing locks or direct
-          setLocks((currentLocks) => {
-            const simLocks = currentLocks.filter((l) => l.userId.startsWith('sim-'));
-            if (simLocks.length > 0) {
-              const target = simLocks[0];
-              const simOrder: Order = {
-                id: `ORD-SIM-${Math.floor(1000 + Math.random() * 9000)}`,
-                trackingId: `FF-SIM-${Math.floor(10000 + Math.random() * 90000)}`,
-                productId: target.productId,
-                productTitle: target.productTitle,
-                productImage: target.productImage,
-                price: target.price,
-                size: target.size,
-                paymentMethod: Math.random() > 0.5 ? 'upi' : 'card',
-                paymentDetails: 'Simulated Gateway 200 OK',
-                status: 'Confirmed',
-                createdAt: Date.now(),
-                hubLocation: 'Hub #4 - Central District',
-                userRole: 'shopper-a',
-                userPhone: '+1 555-0199',
-                canReturn: true,
-              };
-
-              setOrders((prev) => [simOrder, ...prev]);
-
-              addEvent({
-                user: target.userName,
-                action: 'CHECKOUT_SUCCESS',
-                details: `Simulated Checkout Complete: $${target.price} paid for ${target.productTitle}.`,
-                status: 'success',
-              });
-
-              return currentLocks.filter((l) => l.id !== target.id);
-            }
-            return currentLocks;
-          });
-          return currentProducts;
-        } else if (soldOutItems.length > 0) {
-          // Join waitlist
-          const target = soldOutItems[Math.floor(Math.random() * soldOutItems.length)];
-          addEvent({
-            user: randomShopper,
-            action: 'WAITLIST_JOIN',
-            details: `Joined waitlist for ${target.title}. Backorder queue incremented.`,
-            status: 'warn',
-          });
-          return currentProducts.map((p) =>
-            p.id === target.id ? { ...p, waitlistCount: (p.waitlistCount || 0) + 1 } : p
-          );
-        }
-        return currentProducts;
-      });
-    }, 3800);
-
-    return () => {
-      if (simulatorRef.current) clearInterval(simulatorRef.current);
-    };
-  }, [trafficSimulatorRunning, addEvent]);
-
-  // Telemetry KPIs
-  const stats = {
-    activeLocksCount: locks.length,
-    totalRevenue: orders.reduce((sum, o) => sum + o.price, 0),
-    conversionRate: Math.min(
-      94,
-      Math.round((orders.length / Math.max(1, orders.length + locks.length * 0.4)) * 100)
-    ),
-    vaultItemsCount: products.filter((p) => p.status === 'local-vault').length,
-    soldOutCount: products.filter((p) => p.status === 'sold-out').length,
-  };
+  const clearEvents = useCallback(() => {
+    setEvents([]);
+  }, []);
 
   return (
     <AppContext.Provider
       value={{
         user,
+        isAuthenticated,
+        googleConfigured,
         switchUserRole,
+        loginWithEmail,
+        registerWithEmail,
+        logout,
         isAuthModalOpen,
         setIsAuthModalOpen,
         products,
-        setProducts,
+        isLoadingProducts,
+        refreshCatalog,
         updateProductStock,
         triggerFlashDrop,
         addNewProduct,
         joinWaitlist,
         activeLock,
-        locks,
         lockStock,
         releaseLock,
         orders,
@@ -1016,6 +705,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         checkoutProduct,
         setCheckoutProduct,
         completeCheckout,
+        deliverOrderDemo,
         latestOrder,
         setLatestOrder,
         isWhatsAppOpen,
@@ -1037,8 +727,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         trafficSimulatorRunning,
         toggleTrafficSimulator,
         events,
-        clearEvents: () => setEvents([]),
+        clearEvents,
         stats,
+        refreshMerchantMetrics,
         toasts,
         addToast,
         removeToast,
@@ -1049,13 +740,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       {children}
     </AppContext.Provider>
   );
-};
+}
 
-export const useApp = () => {
-  const context = useContext(AppContext);
-  if (!context) {
-    throw new Error('useApp must be used within an AppProvider');
-  }
-  return context;
-};
-
+export function useApp() {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp must be used inside AppProvider');
+  return ctx;
+}

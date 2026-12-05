@@ -47,11 +47,12 @@ https://www.veed.io/view/09254cbd-cbb2-49b6-81b1-05d706bae8d5?panel=share&source
 
 | Category | Technologies |
 |---|---|
-| **Framework & Runtime** | [Next.js 14](https://nextjs.org/) (App Router), [React 18](https://react.dev/), [Node.js](https://nodejs.org/) |
+| **Framework & Runtime** | [Next.js 14](https://nextjs.org/) (App Router + API Route Handlers), [React 18](https://react.dev/), [Node.js](https://nodejs.org/) |
 | **Language** | [TypeScript](https://www.typescriptlang.org/) |
-| **3D Graphics & Physics** | [Three.js](https://threejs.org/) (WebGL 3D Grid Floor & Garment Wireframe Mesh) |
+| **Database & ORM** | [Prisma 6](https://www.prisma.io/) with SQLite (zero-config local ACID transactions, PostgreSQL-portable via `DATABASE_URL`) |
+| **Motion & 3D Graphics** | [Lenis](https://lenis.darkroom.engineering/), [GSAP ScrollTrigger](https://gsap.com/), [Three.js](https://threejs.org/) |
 | **Styling & Icons** | [Tailwind CSS](https://tailwindcss.com/), [Lucide React](https://lucide.dev/), [Canvas Confetti](https://www.npmjs.com/package/canvas-confetti) |
-| **State & Concurrency** | React Context API with Local-First `localStorage` Atomic Persistence |
+| **Testing** | [Vitest](https://vitest.dev/) (Unit, Integration & Concurrency Race Tests) |
 
 ---
 
@@ -76,12 +77,23 @@ https://www.veed.io/view/09254cbd-cbb2-49b6-81b1-05d706bae8d5?panel=share&source
    npm install
    ```
 
-3. **Configure environment variables:**
-   > **Note:** Fit&Flash runs completely out of the box using client-side atomic state persistence. No external database keys, cloud accounts, or environment variables are required.
+3. **Configure environment variables & database:**
+   Copy `.env.example` to `.env` (already pre-configured for local SQLite development; add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` if enabling live Google OAuth), then initialize the database:
+   ```bash
+   npm run db:generate
+   npm run db:push
+   ```
 
 4. **Start the development server:**
    ```bash
    npm run dev
+   ```
+
+5. **Run verification checks:**
+   ```bash
+   npm run test
+   npm run typecheck
+   npm run build
    ```
 
 5. Open [http://localhost:3000](http://localhost:3000) in your browser.

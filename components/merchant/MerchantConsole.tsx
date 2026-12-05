@@ -98,7 +98,7 @@ export default function MerchantConsole() {
               Traffic Simulator
             </span>
             <span className="text-[10px] font-mono text-zinc-400">
-              {trafficSimulatorRunning ? 'Simulating 500+ shoppers' : 'Simulator Standby'}
+              {trafficSimulatorRunning ? 'HTTP Burst Sim Active (3 req / 3.5s)' : 'Demo HTTP Simulator Standby'}
             </span>
           </div>
 
@@ -151,12 +151,12 @@ export default function MerchantConsole() {
           </div>
           <div className="flex items-baseline gap-2">
             <span className="font-heading font-semibold text-3xl text-white">
-              ₹{stats.totalRevenue.toLocaleString()}
+              {new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(stats.totalRevenue)}
             </span>
-            <span className="text-xs font-mono text-[#CCFF00] font-bold">+24%</span>
+            <span className="text-[10px] font-mono text-[#CCFF00]">Net Web</span>
           </div>
           <div className="text-[10px] font-mono text-zinc-500">
-            Simulated UPI, Card &amp; COD
+            Excludes refunds &amp; simulator orders
           </div>
         </div>
 
@@ -167,9 +167,9 @@ export default function MerchantConsole() {
           </div>
           <div className="flex items-baseline gap-2">
             <span className="font-heading font-semibold text-3xl text-[#FF5A1F]">
-              {stats.conversionRate}%
+              {stats.conversionRate !== null ? `${stats.conversionRate}%` : 'N/A'}
             </span>
-            <span className="text-xs font-mono text-zinc-400">conversion</span>
+            <span className="text-xs font-mono text-zinc-400">settled cohort</span>
           </div>
           <div className="text-[10px] font-mono text-zinc-500">
             No cart drop-offs from stock race

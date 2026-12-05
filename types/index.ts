@@ -25,6 +25,7 @@ export interface Product {
   details: string[];
   modelType: ModelType;
   availableSizes: string[];
+  sizeStock?: Record<string, number>;
   waitlistCount?: number;
   fabricSpec?: string;
   batchCode?: string;
@@ -72,6 +73,7 @@ export interface Order {
   canReturn: boolean;
   tagScanVerified?: boolean;
   rfidTag?: string;
+  source?: 'WEB' | 'SIMULATOR';
 }
 
 export interface ReturnRequest {

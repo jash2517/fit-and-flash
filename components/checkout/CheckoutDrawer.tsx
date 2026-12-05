@@ -26,17 +26,20 @@ export default function CheckoutDrawer() {
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<PaymentMethod>('upi');
+  const [submitting, setSubmitting] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
-  // Tokenized Card form state
-  const [cardNumber, setCardNumber] = useState('4242 •••• •••• 4242');
-  const [cardExpiry, setCardExpiry] = useState('12/28');
-  const [cardCvc, setCardCvc] = useState('884');
-  const [cardName, setCardName] = useState(user.name.toUpperCase());
-
-  // COD OTP State
+  // COD OTP State (sandbox only)
   const [demoOtp, setDemoOtp] = useState('4829');
   const [enteredOtp, setEnteredOtp] = useState('');
   const [otpError, setOtpError] = useState(false);
+
+  useEffect(() => {
+    if (!isCheckoutOpen) return;
+    setNowMs(Date.now());
+    const interval = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(interval);
+  }, [isCheckoutOpen]);
 
   useEffect(() => {
     if (isCheckoutOpen) {
@@ -44,14 +47,15 @@ export default function CheckoutDrawer() {
       setDemoOtp(randomOtp);
       setEnteredOtp('');
       setOtpError(false);
-      setCardName(user.name.toUpperCase());
     }
-  }, [isCheckoutOpen, user.name]);
+  }, [isCheckoutOpen]);
 
   if (!isCheckoutOpen || !checkoutProduct) return null;
 
   const { product, size } = checkoutProduct;
-  const remainingSecs = activeLock ? activeLock.remainingSeconds : 600;
+  const remainingSecs = activeLock
+    ? Math.max(0, Math.floor((activeLock.expiresAt - nowMs) / 1000))
+    : 0;
   const minutes = Math.floor(remainingSecs / 60);
   const seconds = remainingSecs % 60;
   const formattedTime = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
@@ -68,28 +72,37 @@ export default function CheckoutDrawer() {
     } catch {}
   };
 
-  const handleUpiPay = () => {
-    triggerCelebration();
-    completeCheckout('upi', `UPI ID: ${user.email.split('@')[0]}@okaxis`);
+  const handleUpiPay = async () => {
+    setSubmitting(true);
+    const order = await completeCheckout('upi', 'Sandbox UPI Verified');
+    setSubmitting(false);
+    if (order) triggerCelebration();
   };
 
-  const handleCardPay = () => {
-    triggerCelebration();
-    completeCheckout('card', `Card Ending in 4242 • Exp: ${cardExpiry}`);
+  const handleCardPay = async () => {
+    setSubmitting(true);
+    const order = await completeCheckout('card', 'Sandbox Card Tokenized (**** 4242)');
+    setSubmitting(false);
+    if (order) triggerCelebration();
   };
 
-  const handleCodPay = () => {
+  const handleCodPay = async () => {
     if (enteredOtp.trim() !== demoOtp) {
       setOtpError(true);
       return;
     }
     setOtpError(false);
-    triggerCelebration();
-    completeCheckout('cod', `Verified via OTP [${demoOtp}] • Cash on Delivery`);
+    setSubmitting(true);
+    const order = await completeCheckout('cod', 'Sandbox COD (Verified)');
+    setSubmitting(false);
+    if (order) triggerCelebration();
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-end bg-black/75 backdrop-blur-md animate-fadeIn">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-end bg-black/75 backdrop-blur-md animate-fadeIn"
+      data-lenis-prevent
+    >
       <div className="relative w-full max-w-lg h-full bg-[#15151D] border-l border-white/10 flex flex-col shadow-2xl overflow-hidden">
         {/* Sticky 10-Minute Countdown Banner */}
         <div className="sticky top-0 z-20 bg-[#1C1C26] border-b border-white/10 px-5 py-3">
@@ -288,57 +301,36 @@ export default function CheckoutDrawer() {
             </div>
           )}
 
-          {/* TAB 2: Tokenized Card */}
+          {/* TAB 2: Sandbox Test Card (No real PAN/CVV collected) */}
           {activeTab === 'card' && (
             <div className="bg-black/40 p-4 rounded-2xl border border-white/10 space-y-3 text-xs font-mono">
-              <div>
-                <label className="block text-zinc-400 mb-1">Card Number</label>
-                <input
-                  type="text"
-                  value={cardNumber}
-                  onChange={(e) => setCardNumber(e.target.value)}
-                  className="w-full bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-white"
-                />
+              <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-200 text-[11px]">
+                Sandbox Test Mode — Do not enter real card details. Fixed test token used.
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-zinc-400 mb-1">Expiry (MM/YY)</label>
-                  <input
-                    type="text"
-                    value={cardExpiry}
-                    onChange={(e) => setCardExpiry(e.target.value)}
-                    className="w-full bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-white"
-                  />
+              <div className="p-3 rounded-xl bg-black/60 border border-white/10 space-y-2">
+                <div className="flex justify-between text-zinc-400">
+                  <span>Test Card</span>
+                  <span className="text-white font-bold">VISA •••• 4242</span>
                 </div>
-                <div>
-                  <label className="block text-zinc-400 mb-1">CVV</label>
-                  <input
-                    type="password"
-                    value={cardCvc}
-                    onChange={(e) => setCardCvc(e.target.value)}
-                    className="w-full bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-white"
-                  />
+                <div className="flex justify-between text-zinc-400">
+                  <span>Cardholder</span>
+                  <span className="text-white uppercase">{user.name}</span>
                 </div>
-              </div>
-
-              <div>
-                <label className="block text-zinc-400 mb-1">Name on Card</label>
-                <input
-                  type="text"
-                  value={cardName}
-                  onChange={(e) => setCardName(e.target.value)}
-                  className="w-full bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-white uppercase"
-                />
+                <div className="flex justify-between text-zinc-400">
+                  <span>Expiry</span>
+                  <span className="text-white">12/28</span>
+                </div>
               </div>
 
               <button
                 type="button"
+                disabled={submitting}
                 onClick={handleCardPay}
-                className="w-full py-3 px-4 rounded-xl bg-[#FF5A1F] hover:bg-[#FF5A1F]/90 text-white font-heading font-semibold text-base flex items-center justify-center gap-2 shadow-lg shadow-[#FF5A1F]/20 transition-all mt-2"
+                className="w-full py-3 px-4 rounded-xl bg-[#FF5A1F] hover:bg-[#FF5A1F]/90 text-white font-heading font-semibold text-base flex items-center justify-center gap-2 shadow-lg shadow-[#FF5A1F]/20 transition-all mt-2 disabled:opacity-50"
               >
                 <CreditCard className="w-4 h-4" />
-                <span>Pay ₹{product.price} via Card</span>
+                <span>{submitting ? 'Confirming...' : `[Sandbox] Pay ₹${product.price} via Card`}</span>
               </button>
             </div>
           )}
