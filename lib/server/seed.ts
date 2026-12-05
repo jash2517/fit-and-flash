@@ -32,7 +32,7 @@ async function runSeed(): Promise<void> {
   await ensureDbReady();
 
   const existingCount = await prisma.product.count();
-  if (existingCount > 0) return;
+  if (existingCount >= INITIAL_PRODUCTS.length) return;
 
   const defaultShopperHash = hashPassword('fitflash2026');
   const defaultMerchantHash = hashPassword('merchant2026');
@@ -94,6 +94,9 @@ async function runSeed(): Promise<void> {
   const seededProducts: Array<{ id: string; slug: string; firstVariantId: string; size: string; pricePaise: number; title: string; image: string }> = [];
 
   for (const p of INITIAL_PRODUCTS) {
+    const alreadyExists = await prisma.product.findUnique({ where: { slug: p.id } });
+    if (alreadyExists) continue;
+
     const sizeStocks = distributeStockAcrossSizes(p.stockCount, p.availableSizes);
     const sizeInitials = distributeStockAcrossSizes(p.initialStock, p.availableSizes);
 
