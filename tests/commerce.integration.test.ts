@@ -66,7 +66,7 @@ describe('Fit&Flash 2.0 Transactional Commerce & Security', () => {
       });
       testUserIds.push(u.id);
     }
-  });
+  }, 30000);
 
   afterAll(async () => {
     const testProds = await prisma.product.findMany({
@@ -105,7 +105,7 @@ describe('Fit&Flash 2.0 Transactional Commerce & Security', () => {
     });
     await prisma.user.deleteMany({ where: { id: { in: testUserIds } } });
     await prisma.$disconnect();
-  });
+  }, 30000);
 
   it('prevents overselling under 25 concurrent reservation attempts for 5 units', async () => {
     const results = await Promise.allSettled(
