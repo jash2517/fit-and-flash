@@ -1,7 +1,7 @@
 # Product Requirements Document (PRD): Fit&Flash
 
 ## 1. Product Overview
-**Fit&Flash** is a high-concurrency D2C streetwear flash-sale and e-commerce platform combining interactive 3D garment/sneaker fit visualization, atomic zero-oversell stock locks, simulated real-time payments (UPI/COD/Cards), in-app WhatsApp-style receipts, local vendor return routing (Local Vault), and a live Merchant Ops Console featuring a built-in High-Concurrency Traffic Simulator.
+**Fit&Flash** is a high-concurrency D2C streetwear flash-sale and e-commerce platform combining interactive 3D garment/sneaker fit visualization, atomic zero-oversell stock locks, simulated real-time payments (UPI/COD/Cards), automated WhatsApp notifications, local vendor return routing (Local Vault), and a live Merchant Ops Console featuring a built-in High-Concurrency Traffic Simulator. 
 The brand aesthetic merges high-energy streetwear hype with playful, rounded neo-brutalism inspired by modern D2C beverage brands (vibrant berry/plum palettes, polaroid frames, and friendly bold typography).
 
 ## 2. Problem & Target Users
@@ -20,7 +20,7 @@ The brand aesthetic merges high-energy streetwear hype with playful, rounded neo
 
 ### Non-Goals
 - Production banking integrations (payments are fully simulated via interactive QR codes and tokenized inputs).
-- Enterprise multi-tenant database clusters. The demo uses a shared PostgreSQL database.
+- Enterprise multi-tenant database clusters (persistence is handled via LocalStorage / IndexedDB mock layers).
 
 ## 4. Feature Specifications
 - **F-01: Public Storefront & Live Drops Feed**
@@ -35,7 +35,7 @@ The brand aesthetic merges high-energy streetwear hype with playful, rounded neo
 - **F-03: 10-Minute Atomic Checkout Drawer**
   - Sticky countdown banner reserving inventory.
   - Payment tabs: Dynamic UPI QR with `[Demo: Simulate UPI Payment Success]`, Tokenized Card inputs, and OTP-Verified COD with on-screen demo OTP badge.
-  - In-app WhatsApp-style drawer showing a demo receipt and tracking details after simulated payment.
+  - Automated WhatsApp notification slide-in drawer showing receipt and tracking details upon payment success.
 - **F-04: Local Vault & Returns Portal**
   - Dedicated tab showcasing verified local returns with 10% local hub discounts.
   - Return request flow featuring a webcam simulation and `[Simulate Tag Scan]` to route items back to nearby vendor hubs.
@@ -45,13 +45,13 @@ The brand aesthetic merges high-energy streetwear hype with playful, rounded neo
   - Product management modals to add/edit drops, trigger countdowns, and approve incoming local vendor returns.
 
 ## 5. User Journeys
-1. **The Hype Shopper Journey:** Arrives at storefront -> Browses Live Drops -> Clicks item -> Adjusts body sliders in 3D Fit Studio -> Locks stock for 10 minutes -> Completes checkout via UPI simulation -> Views in-app receipt -> Tracks order in "My Orders".
+1. **The Hype Shopper Journey:** Arrives at storefront -> Browses Live Drops -> Clicks item -> Adjusts body sliders in 3D Fit Studio -> Locks stock for 10 minutes -> Completes checkout via UPI simulation -> Receives WhatsApp receipt -> Tracks order in "My Orders".
 2. **The Local Vault Shopper Journey:** Navigates to Local Vault tab -> Views nearby verified returns with 10% discount -> Instant checkout with 24h express delivery.
 3. **The Merchant Operator Journey:** Logs in as Merchant -> Toggles Live Traffic Simulator ON -> Observes real-time telemetry updates and event stream -> Restocks items or approves incoming local returns.
 
 ## 6. Screen-by-Screen Specifications
 - **Screen 1 (Storefront):** Header with logo (`Fit&Flash`), category pills, hero countdown banner, responsive product grid, role switcher.
-- **Screen 2 (Auth Modal):** Role toggle (Shopper vs. Merchant), demo sign-in buttons, optional Google OAuth.
+- **Screen 2 (Auth Modal):** Role toggle (Shopper vs. Merchant), quick-fill demo buttons, simulated Google auth.
 - **Screen 3 (3D Fit Studio):** 3D canvas viewport, size selector, body sliders, tension indicators, Fit Match score, stock action button.
 - **Screen 4 (Checkout Drawer):** 10-min countdown bar, payment tabs (UPI QR, Card, COD OTP), success trigger opening WhatsApp notification popup.
 - **Screen 5 (Local Vault):** Filtered product grid with local vendor tags, hub distance indicators, express discount badges.
@@ -60,11 +60,12 @@ The brand aesthetic merges high-energy streetwear hype with playful, rounded neo
 
 ## 7. Acceptance Criteria
 - 3D Fit Studio correctly morphs mesh and updates tension zones when sliders are manipulated.
-- An unfinished reservation expires after ten minutes. Server-side reconciliation restores stock.
-- Refreshing restores the signed-in session and loads inventory and order data from the server.
+- Stock locks expire precisely after 10 minutes if checkout is incomplete.
+- Switching between Shopper and Merchant roles retains state across page refreshes via localStorage.
 - Traffic simulator successfully simulates concurrent shopper actions and updates merchant charts in real time.
 
 ## 8. Future Scope
 - Real multi-vendor marketplace onboarding.
 - Integration with live shipping provider APIs (Shiprocket/Delhivery).
 - Advanced AI-powered body scanning via mobile camera photogrammetry.
+
