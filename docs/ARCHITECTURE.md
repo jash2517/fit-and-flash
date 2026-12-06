@@ -1,90 +1,33 @@
-# Technical Blueprint & Architecture: Fit&Flash
+# Fit&Flash architecture
 
-## 1. System Overview
-Fit&Flash is structured as a monolithic Next.js (App Router) application utilizing React, TypeScript, and Tailwind CSS. State management is handled through React Context combined with robust localStorage persistence to simulate concurrent multi-user interactions (Shopper A, Shopper B, Merchant) and real-time background traffic simulation.
+Fit&Flash 2.0 is one Next.js App Router application. The browser renders the storefront, Fit Studio, checkout, and merchant views. Server-side route handlers authenticate requests and run commerce operations. Prisma reads and writes PostgreSQL, the shared source of truth across browser sessions.
 
-```
-[ Public Storefront / Local Vault ] <---> [ React Context / LocalStorage State Store ] <---> [ Merchant Ops Console ]
-               ^                                            ^                                       ^
-               |                                            |                                       |
-     [ 3D Fit Studio (R3F/Three.js) ]             [ 10-Min Atomic Locks ]                [ Live Traffic Simulator ]
-```
+## Where to read the code
 
-## 2. Technology Stack
-- **Framework:** Next.js 14+ (App Router) with React 18 & TypeScript.
-- **Styling:** Tailwind CSS with custom color tokens and font overrides.
-- **3D Graphics:** Three.js / React Three Fiber (`@react-three/fiber`, `@react-three/drei` or Three.js canvas) for interactive garment wireframes.
-- **Icons:** `lucide-react`.
-- **State & Persistence:** React Context + `localStorage` / IndexedDB simulation layer.
+| Layer | Start here | Responsibility |
+| --- | --- | --- |
+| Storefront and 3D | [FitStudioModal](../components/storefront/FitStudioModal.tsx), [FitStudioCanvas](../components/3d/FitStudioCanvas.tsx) | Size selection, fit inputs, and the 3D preview |
+| Browser state | [AppContext](../context/AppContext.tsx) | Calls the API, keeps UI state, and refreshes catalog, reservation, and order data |
+| HTTP API | [Route handlers](../app/api) | Session checks, request handling, HTTP responses |
+| Commerce rules | [commerce.ts](../lib/server/commerce.ts) | Reserve, cancel, reconcile expirations, simulate checkout, and process returns |
+| Persistence | [Prisma schema](../prisma/schema.prisma), [seed.ts](../lib/server/seed.ts) | Products, size variants, reservations, orders, inventory ledger, returns, and demo data |
 
-## 3. Project Structure
-```text
-fit-and-flash/
-├── app/
-│   ├── layout.tsx
-│   ├── page.tsx
-│   ├── globals.css
-│   ├── storefront/
-│   ├── local-vault/
-│   ├── orders/
-│   └── merchant/
-├── components/
-│   ├── 3d/
-│   │   └── FitStudioCanvas.tsx
-│   ├── storefront/
-│   │   ├── ProductCard.tsx
-│   │   ├── HeroBanner.tsx
-│   │   └── BrandStory.tsx
-│   ├── checkout/
-│   │   ├── CheckoutDrawer.tsx
-│   │   └── WhatsAppNotification.tsx
-│   ├── orders/
-│   │   ├── ReturnModal.tsx
-│   │   └── WebcamScanner.tsx
-│   ├── merchant/
-│   │   ├── TrafficSimulatorToggle.tsx
-│   │   ├── TelemetryCards.tsx
-│   │   ├── LiveEventTerminal.tsx
-│   │   └── ReturnApprovalQueue.tsx
-│   └── ui/
-│       ├── Header.tsx
-│       ├── AuthModal.tsx
-│       └── Toast.tsx
-├── context/
-│   └── AppContext.tsx
-├── data/
-│   └── initialProducts.ts
-├── types/
-│   └── index.ts
-└── docs/
-    ├── PRD.md
-    ├── DESIGN_SYSTEM.md
-    └── ARCHITECTURE.md
-```
+## The reservation boundary
 
-## 4. Data Model
-- **Product:** `id`, `title`, `category`, `price`, `stockCount`, `status` ('live' | 'sold-out' | 'local-vault'), `discount`, `hubLocation`, `images`, `description`, `dimensions`, `dropEndTime`.
-- **Order:** `id`, `items`, `totalAmount`, `paymentMethod`, `status`, `timestamp`, `trackingId`, `hubLocation`, `returnStatus`.
-- **StockLock:** `id`, `productId`, `userId`, `expiresAt`, `size`, `timerSeconds`.
-- **UserSession:** `role` ('shopper-a' | 'shopper-b' | 'merchant'), `name`, `email`, `activeLocks`.
+Start with the [click-to-database diagram](../README.md#lock--buy-from-click-to-database).
 
-## 5. APIs and Internal Interfaces
-- Simulated via custom React hooks (`useStore`, `useTrafficSimulator`) managing state transitions and atomic inventory locking.
+1. The Fit Studio passes the selected product and size to `lockStock`. The browser sends `productId`, `size`, and an `idempotencyKey` to `POST /api/reservations`.
+2. The route checks the session and required fields. The commerce service resolves the product and size variant and checks whether the operation is allowed.
+3. Inside one Prisma transaction, PostgreSQL conditionally decrements the selected variant only when its available stock is at least one. A successful update is followed by a reservation and ledger entry. An error rolls the transaction back.
+4. The API returns `201` for a new reservation, `200` for a recognized request key, or an error such as `409` when the size is sold out. The browser uses the returned timestamp for the countdown.
+5. Cancellation and expiry reconciliation restore stock through server-side state transitions. The browser timer is a display, not a mechanism for returning stock.
 
-## 6. Internal Data Flows
-1. Shopper selects item -> clicks **"Lock Stock"** -> 10-minute timer initializes in global state.
-2. User completes payment simulation -> stock count decrements permanently -> order record created -> WhatsApp notification triggered.
-3. Merchant toggles Traffic Simulator ON -> setInterval background hook spawns simulated shopper transactions updating KPI metrics live.
+## What is simulated
 
-## 7. Authentication and Security
-- Role switcher modal simulates secure authentication between Shopper (A and B) and Merchant views with instant state persistence.
+A demo checkout can write an order to PostgreSQL without charging a payment method. The WhatsApp-style receipt is in-app. The return scan, merchant traffic, and fulfillment flows use demo behavior. The traffic simulator is not a production load benchmark.
 
-## 8. External Integrations
-- None required (fully self-contained mock environment).
+## Runtime and verification
 
-## 9. Configuration and Deployment
-- Zero-config setup: `npm install && npm run dev`. Deployable on Vercel or any static/SSR Next.js hosting provider.
-
-## 10. Testing & Reliability
-- Verified via TypeScript compiler checks (`tsc`) and local end-to-end browser testing of core user journeys.
-
+- Next.js needs a server runtime; a static-only export cannot run the API routes.
+- Use a dedicated PostgreSQL database for development and an isolated one for tests. Configure `DATABASE_URL` and `SESSION_SECRET`; Google OAuth is optional. See the [local setup](../README.md#run-locally) and [environment template](../.env.example).
+- The [commerce integration suite](../tests/commerce.integration.test.ts) covers reservation contention, expiry reconciliation, and simulated checkout and returns.
