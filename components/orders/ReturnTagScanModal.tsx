@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '@/context/AppContext';
 import {
   X,
@@ -21,7 +21,16 @@ export default function ReturnTagScanModal() {
   } = useApp();
 
   const [scanStep, setScanStep] = useState<'idle' | 'scanning' | 'verified'>('idle');
-  const [scannedTag, setScannedTag] = useState('');
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const clearScanTimers = () => {
+    timersRef.current.forEach((t) => clearTimeout(t));
+    timersRef.current = [];
+  };
+
+  useEffect(() => {
+    return () => clearScanTimers();
+  }, []);
 
   if (!isReturnModalOpen || !orderToReturn) return null;
 
@@ -30,15 +39,17 @@ export default function ReturnTagScanModal() {
   const tagCode = order.rfidTag || `TAG-9842-${order.size}`;
 
   const handleSimulateScan = () => {
+    clearScanTimers();
     setScanStep('scanning');
-    setTimeout(() => {
-      setScannedTag(tagCode);
+    const t1 = setTimeout(() => {
       setScanStep('verified');
-      setTimeout(() => {
-        submitReturnScan(order.id, tagCode);
+      const t2 = setTimeout(async () => {
+        await submitReturnScan(order.id, tagCode);
         setScanStep('idle');
       }, 1500);
+      timersRef.current.push(t2);
     }, 1800);
+    timersRef.current.push(t1);
   };
 
   return (
@@ -59,6 +70,7 @@ export default function ReturnTagScanModal() {
           <button
             type="button"
             onClick={() => {
+              clearScanTimers();
               setIsReturnModalOpen(false);
               setScanStep('idle');
             }}

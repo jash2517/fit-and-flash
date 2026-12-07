@@ -14,12 +14,13 @@ export default function LocalVaultSection() {
   const { products, user } = useApp();
   const [selectedHub, setSelectedHub] = useState<string>('all');
 
-  const vaultItems = products.filter((p) => p.status === 'local-vault');
+  const vaultItems = products.filter((p) => p.status === 'local-vault' && p.stockCount > 0);
 
   const hubs = [
     { id: 'all', name: 'All City Hubs', count: vaultItems.length },
     { id: 'Bengaluru Hub - Indiranagar', name: 'Bengaluru (Indiranagar)', count: vaultItems.filter(v => v.hubLocation?.includes('Bengaluru')).length },
     { id: 'Mumbai Hub - Bandra West', name: 'Mumbai (Bandra West)', count: vaultItems.filter(v => v.hubLocation?.includes('Mumbai')).length },
+    { id: 'Delhi NCR Hub - Hauz Khas', name: 'Delhi NCR (Hauz Khas)', count: vaultItems.filter(v => v.hubLocation?.includes('Delhi')).length },
   ];
 
   const filteredItems = selectedHub === 'all'

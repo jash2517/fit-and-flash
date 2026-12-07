@@ -325,7 +325,7 @@ export default function MerchantConsole() {
             </div>
 
             <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
-              {products.slice(0, 5).map((p) => (
+              {products.map((p) => (
                 <div
                   key={p.id}
                   className="bg-black/40 p-2.5 rounded-xl border border-white/5 flex items-center justify-between gap-2 text-xs font-mono"
@@ -416,8 +416,9 @@ export default function MerchantConsole() {
                   <label className="block text-zinc-400 mb-1">Price (₹)</label>
                   <input
                     type="number"
+                    min={1}
                     value={newPrice}
-                    onChange={(e) => setNewPrice(parseInt(e.target.value))}
+                    onChange={(e) => setNewPrice(parseInt(e.target.value, 10) || 0)}
                     className="w-full bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-white"
                   />
                 </div>
@@ -427,8 +428,9 @@ export default function MerchantConsole() {
                 <label className="block text-zinc-400 mb-1">Initial Stock Units</label>
                 <input
                   type="number"
+                  min={0}
                   value={newStock}
-                  onChange={(e) => setNewStock(parseInt(e.target.value))}
+                  onChange={(e) => setNewStock(parseInt(e.target.value, 10) || 0)}
                   className="w-full bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-white"
                 />
               </div>

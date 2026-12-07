@@ -12,7 +12,7 @@ export async function GET() {
         error: {
           code: 'GOOGLE_OAUTH_NOT_CONFIGURED',
           message:
-            'Google OAuth is ready—add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to .env to enable live Google Sign-In.',
+            'Google OAuth is not configured. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to .env.',
         },
       },
       { status: 501 }

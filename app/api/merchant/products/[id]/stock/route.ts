@@ -86,6 +86,7 @@ export async function PATCH(
         }
       }
 
+      const now = new Date();
       const nextStatus =
         product.status === 'local-vault'
           ? 'local-vault'
@@ -95,7 +96,12 @@ export async function PATCH(
 
       await tx.product.update({
         where: { id: product.id },
-        data: { status: nextStatus },
+        data: {
+          status: nextStatus,
+          ...(nextStatus === 'live' && product.dropEndTime <= now
+            ? { dropEndTime: new Date(now.getTime() + 7200 * 1000) }
+            : {}),
+        },
       });
     });
 

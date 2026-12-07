@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/server/prisma';
 import { ensureSeeded } from '@/lib/server/seed';
 import { getSessionUser } from '@/lib/server/auth';
-import { reserveVariantStock, checkoutReservation } from '@/lib/server/commerce';
+import { reserveVariantStock, checkoutReservation, reconcileExpiredReservations } from '@/lib/server/commerce';
 import { jsonError } from '@/lib/server/http';
 
 /**
@@ -13,6 +13,7 @@ import { jsonError } from '@/lib/server/http';
 export async function POST(req: NextRequest) {
   try {
     await ensureSeeded();
+    await reconcileExpiredReservations();
     const user = await getSessionUser();
     if (!user || user.role !== 'MERCHANT') {
       return NextResponse.json(

@@ -18,7 +18,7 @@ export default function ProductCard({ product }: ProductCardProps) {
   const { openFitStudio, lockStock, joinWaitlist } = useApp();
 
   const isSoldOut = product.status === 'sold-out' || product.stockCount <= 0;
-  const isVault = product.status === 'local-vault';
+  const isVault = product.status === 'local-vault' && !isSoldOut;
   const isLive = product.status === 'live' && !isSoldOut;
 
   const [nowMs, setNowMs] = useState(() => Date.now());

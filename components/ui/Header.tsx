@@ -20,7 +20,7 @@ export default function Header() {
     products,
   } = useApp();
 
-  const vaultCount = products.filter((p) => p.status === 'local-vault').length;
+  const vaultCount = products.filter((p) => p.status === 'local-vault' && p.stockCount > 0).length;
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {

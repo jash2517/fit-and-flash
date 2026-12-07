@@ -56,6 +56,7 @@ export default function CheckoutDrawer() {
   const remainingSecs = activeLock
     ? Math.max(0, Math.floor((activeLock.expiresAt - nowMs) / 1000))
     : 0;
+  const isLockExpired = !activeLock || remainingSecs === 0;
   const minutes = Math.floor(remainingSecs / 60);
   const seconds = remainingSecs % 60;
   const formattedTime = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
@@ -186,13 +187,29 @@ export default function CheckoutDrawer() {
             </div>
           </div>
 
-          {/* Guarantee Pill */}
-          <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#CCFF00]/10 border border-[#CCFF00]/20 text-xs font-mono text-zinc-300">
-            <ShieldCheck className="w-4 h-4 text-[#CCFF00] shrink-0" />
-            <span>
-              Zero-Oversell: Locked strictly in your session. Won't sell out while you pay.
-            </span>
-          </div>
+          {/* Guarantee Pill / Expired Banner */}
+          {isLockExpired ? (
+            <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-[#FF5A1F]/15 border border-[#FF5A1F]/40 text-xs font-mono text-[#FF5A1F]">
+              <span>Your 10-minute stock lock has expired.</span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeLock) releaseLock(activeLock.id, 'Expired lock cleared');
+                  else setIsCheckoutOpen(false);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-[#FF5A1F] text-white font-bold shrink-0"
+              >
+                Close
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#CCFF00]/10 border border-[#CCFF00]/20 text-xs font-mono text-zinc-300">
+              <ShieldCheck className="w-4 h-4 text-[#CCFF00] shrink-0" />
+              <span>
+                Zero-Oversell: Locked strictly in your session. Won't sell out while you pay.
+              </span>
+            </div>
+          )}
 
           {/* Payment Tabs */}
           <div>
@@ -292,11 +309,12 @@ export default function CheckoutDrawer() {
 
               <button
                 type="button"
+                disabled={submitting || isLockExpired}
                 onClick={handleUpiPay}
-                className="w-full py-3 px-4 rounded-xl bg-[#FF5A1F] hover:bg-[#FF5A1F]/90 text-white font-heading font-semibold text-base flex items-center justify-center gap-2 shadow-lg shadow-[#FF5A1F]/20 transition-all transform hover:scale-[1.01]"
+                className="w-full py-3 px-4 rounded-xl bg-[#FF5A1F] hover:bg-[#FF5A1F]/90 text-white font-heading font-semibold text-base flex items-center justify-center gap-2 shadow-lg shadow-[#FF5A1F]/20 transition-all transform hover:scale-[1.01] disabled:opacity-50 disabled:pointer-events-none"
               >
                 <Zap className="w-4 h-4 fill-white" />
-                <span>[Demo: Simulate UPI Payment Success]</span>
+                <span>{submitting ? 'Confirming...' : '[Demo: Simulate UPI Payment Success]'}</span>
               </button>
             </div>
           )}
@@ -325,9 +343,9 @@ export default function CheckoutDrawer() {
 
               <button
                 type="button"
-                disabled={submitting}
+                disabled={submitting || isLockExpired}
                 onClick={handleCardPay}
-                className="w-full py-3 px-4 rounded-xl bg-[#FF5A1F] hover:bg-[#FF5A1F]/90 text-white font-heading font-semibold text-base flex items-center justify-center gap-2 shadow-lg shadow-[#FF5A1F]/20 transition-all mt-2 disabled:opacity-50"
+                className="w-full py-3 px-4 rounded-xl bg-[#FF5A1F] hover:bg-[#FF5A1F]/90 text-white font-heading font-semibold text-base flex items-center justify-center gap-2 shadow-lg shadow-[#FF5A1F]/20 transition-all mt-2 disabled:opacity-50 disabled:pointer-events-none"
               >
                 <CreditCard className="w-4 h-4" />
                 <span>{submitting ? 'Confirming...' : `[Sandbox] Pay ₹${product.price} via Card`}</span>
@@ -378,11 +396,12 @@ export default function CheckoutDrawer() {
 
               <button
                 type="button"
+                disabled={submitting || isLockExpired}
                 onClick={handleCodPay}
-                className="w-full py-3 px-4 rounded-xl bg-[#FF5A1F] hover:bg-[#FF5A1F]/90 text-white font-heading font-semibold text-base flex items-center justify-center gap-2 shadow-lg shadow-[#FF5A1F]/20 transition-all mt-2"
+                className="w-full py-3 px-4 rounded-xl bg-[#FF5A1F] hover:bg-[#FF5A1F]/90 text-white font-heading font-semibold text-base flex items-center justify-center gap-2 shadow-lg shadow-[#FF5A1F]/20 transition-all mt-2 disabled:opacity-50 disabled:pointer-events-none"
               >
                 <Truck className="w-4 h-4" />
-                <span>Confirm Cash on Delivery (₹{product.price})</span>
+                <span>{submitting ? 'Confirming...' : `Confirm Cash on Delivery (₹${product.price})`}</span>
               </button>
             </div>
           )}

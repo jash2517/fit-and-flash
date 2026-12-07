@@ -233,4 +233,81 @@ describe('Fit&Flash 2.0 Transactional Commerce & Security', () => {
     const tampered = `${token.slice(0, -4)}XXXX`;
     expect(verifySessionToken(tampered)).toBeNull();
   });
+
+  it('auto-refreshes expired seeded drops while still rejecting expired custom drops', async () => {
+    const seededSlug = `ff-prod-test-${crypto.randomBytes(3).toString('hex')}`;
+    const customSlug = `custom-test-${crypto.randomBytes(3).toString('hex')}`;
+    const pastTime = new Date(Date.now() - 60_000);
+
+    const [seededProd, customProd] = await Promise.all([
+      prisma.product.create({
+        data: {
+          slug: seededSlug,
+          title: 'Concurrency Test Sneaker Seeded',
+          brand: 'Fit&Flash Test',
+          category: 'hoodies',
+          description: 'Seeded drop expiry test',
+          detailsJson: '["Test"]',
+          image: '/products/ff-prod-05.jpg',
+          galleryJson: '["/products/ff-prod-05.jpg"]',
+          modelType: 'hoodie',
+          status: 'live',
+          dropEndTime: pastTime,
+          variants: {
+            create: {
+              size: 'L',
+              sku: `${seededSlug.toUpperCase()}-L`,
+              pricePaise: 349900,
+              availableStock: 2,
+              initialStock: 2,
+            },
+          },
+        },
+      }),
+      prisma.product.create({
+        data: {
+          slug: customSlug,
+          title: 'Concurrency Test Sneaker Custom',
+          brand: 'Fit&Flash Test',
+          category: 'hoodies',
+          description: 'Custom drop expiry test',
+          detailsJson: '["Test"]',
+          image: '/products/ff-prod-05.jpg',
+          galleryJson: '["/products/ff-prod-05.jpg"]',
+          modelType: 'hoodie',
+          status: 'live',
+          dropEndTime: pastTime,
+          variants: {
+            create: {
+              size: 'L',
+              sku: `${customSlug.toUpperCase()}-L`,
+              pricePaise: 349900,
+              availableStock: 2,
+              initialStock: 2,
+            },
+          },
+        },
+      }),
+    ]);
+
+    const buyerId = testUserIds[1];
+    const { reservation } = await reserveVariantStock({
+      userId: buyerId,
+      userLabel: 'Race-1',
+      productId: seededProd.id,
+      size: 'L',
+      idempotencyKey: `seeded-refresh-${seededProd.id}`,
+    });
+    expect(reservation.status).toBe('ACTIVE');
+
+    await expect(
+      reserveVariantStock({
+        userId: testUserIds[2],
+        userLabel: 'Race-2',
+        productId: customProd.id,
+        size: 'L',
+        idempotencyKey: `custom-expired-${customProd.id}`,
+      })
+    ).rejects.toMatchObject({ code: 'DROP_ENDED' });
+  });
 });

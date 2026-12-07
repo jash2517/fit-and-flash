@@ -14,6 +14,26 @@ export class DomainError extends Error {
 }
 
 const RESERVATION_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const SEEDED_DROP_ROLL_MS = 3 * 60 * 60 * 1000; // 3 hours
+
+/**
+ * Rolls expired seeded live drops forward so demo storefront drops and the
+ * traffic simulator remain active instead of locking out all items after 2-3h.
+ */
+export async function refreshExpiredSeededDrops(): Promise<number> {
+  await ensureDbReady();
+  const now = new Date();
+  const nextDropEnd = new Date(now.getTime() + SEEDED_DROP_ROLL_MS);
+  const res = await prisma.product.updateMany({
+    where: {
+      slug: { startsWith: 'ff-prod-' },
+      status: 'live',
+      dropEndTime: { lte: now },
+    },
+    data: { dropEndTime: nextDropEnd },
+  });
+  return res.count;
+}
 
 /**
  * Atomically expires any ACTIVE reservations whose expiresAt <= now
@@ -21,6 +41,7 @@ const RESERVATION_TTL_MS = 10 * 60 * 1000; // 10 minutes
  */
 export async function reconcileExpiredReservations(): Promise<number> {
   await ensureDbReady();
+  await refreshExpiredSeededDrops();
   const now = new Date();
   const expiredList = await prisma.reservation.findMany({
     where: { status: 'ACTIVE', expiresAt: { lte: now } },
