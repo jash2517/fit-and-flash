@@ -11,7 +11,11 @@ export default function LocalVaultSpotlight() {
   const { products, setActiveSection, openFitStudio } = useApp();
   const sectionRef = useRef<HTMLElement>(null);
 
-  const vaultItems = products.filter((p) => p.status === 'local-vault' && p.stockCount > 0).slice(0, 2);
+  const liveVaultItems = products.filter((p) => p.status === 'local-vault' && p.stockCount > 0);
+  const vaultItems = (liveVaultItems.length > 0
+    ? liveVaultItems
+    : products.filter((p) => p.stockCount > 0)
+  ).slice(0, 2);
 
   useEffect(() => {
     const el = sectionRef.current;
