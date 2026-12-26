@@ -33,7 +33,6 @@ export async function GET() {
     ] = await Promise.all([
       prisma.reservation.count({ where: { status: 'ACTIVE', expiresAt: { gt: now } } }),
       prisma.order.findMany({
-        where: { source: 'WEB' },
         select: { pricePaise: true, fulfillmentStatus: true },
       }),
       prisma.order.count({ where: { source: 'SIMULATOR' } }),
@@ -52,7 +51,7 @@ export async function GET() {
       }),
     ]);
 
-    // Net revenue excludes refunded/returned-to-vault orders and synthetic simulator orders (OPS-04)
+    // Net revenue excludes refunded/returned-to-vault orders; includes live + simulator orders
     const netRevenuePaise = webOrders
       .filter((o) => o.fulfillmentStatus !== 'RETURNED_TO_VAULT')
       .reduce((sum, o) => sum + o.pricePaise, 0);
@@ -96,7 +95,13 @@ export async function GET() {
       })),
       events: events.map((e) => ({
         id: e.id,
-        timestamp: e.createdAt.toLocaleTimeString(),
+        timestamp: e.createdAt.toLocaleTimeString('en-IN', {
+          timeZone: 'Asia/Kolkata',
+          hour: 'numeric',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: true,
+        }),
         user: e.userLabel,
         action: e.action,
         details: e.details,

@@ -16,12 +16,14 @@ import {
   CheckCircle2,
   Trash2,
   Package,
+  RotateCcw,
 } from 'lucide-react';
 
 export default function MerchantConsole() {
   const {
     products,
     updateProductStock,
+    resetDemoInventory,
     triggerFlashDrop,
     addNewProduct,
     trafficSimulatorRunning,
@@ -156,7 +158,7 @@ export default function MerchantConsole() {
             <span className="text-[10px] font-mono text-[#CCFF00]">Net Web</span>
           </div>
           <div className="text-[10px] font-mono text-zinc-500">
-            Excludes refunds &amp; simulator orders
+            Excludes refunded returns
           </div>
         </div>
 
@@ -307,21 +309,32 @@ export default function MerchantConsole() {
         {/* Drop Inventory Controls */}
         <div className="lg:col-span-5 bg-[#171720] p-5 rounded-2xl border border-white/10 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between border-b border-white/10 pb-3 mb-3">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3 mb-3 gap-2">
               <div className="flex items-center gap-2">
                 <Package className="w-4 h-4 text-[#FF5A1F]" />
                 <h3 className="font-heading font-semibold text-base text-white">
                   Quick Restock &amp; Timer
                 </h3>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsAddModalOpen(true)}
-                className="px-2.5 py-1 rounded-lg bg-[#FF5A1F] text-white font-mono text-xs font-semibold flex items-center gap-1"
-              >
-                <Plus className="w-3 h-3" />
-                <span>New Item</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={resetDemoInventory}
+                  className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[#CCFF00] font-mono text-xs font-semibold flex items-center gap-1"
+                  title="Restore all seeded drops to initial demo stock"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Reset Demo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsAddModalOpen(true)}
+                  className="px-2.5 py-1 rounded-lg bg-[#FF5A1F] text-white font-mono text-xs font-semibold flex items-center gap-1"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>New Item</span>
+                </button>
+              </div>
             </div>
 
             <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">

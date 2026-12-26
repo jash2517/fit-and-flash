@@ -1,6 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { INITIAL_PRODUCTS } from '@/data/initialProducts';
 import {
   Product,
   StockLock,
@@ -48,6 +49,7 @@ interface AppContextType {
   isLoadingProducts: boolean;
   refreshCatalog: () => Promise<void>;
   updateProductStock: (productId: string, newStock: number) => Promise<void>;
+  resetDemoInventory: () => Promise<void>;
   triggerFlashDrop: (productId: string, minutes: number) => Promise<void>;
   addNewProduct: (product: Omit<Product, 'id'>) => Promise<void>;
   joinWaitlist: (productId: string, size?: string) => Promise<void>;
@@ -151,7 +153,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [googleConfigured, setGoogleConfigured] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
 
-  const [products, setProducts] = useState<Product[]>([]);
+  const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
   const [isLoadingProducts, setIsLoadingProducts] = useState(true);
   const [activeLock, setActiveLock] = useState<StockLock | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -662,6 +664,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [addToast, refreshCatalog, refreshMerchantMetrics]
   );
 
+  const resetDemoInventory = useCallback(async () => {
+    const res = await fetch('/api/merchant/products/reset-demo', { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) {
+      addToast(data?.error?.message || 'Could not reset demo inventory.', 'error');
+      return;
+    }
+    addToast(
+      `Demo inventory restored across ${data.productsUpdated} seeded drops!`,
+      'success'
+    );
+    await Promise.all([refreshCatalog(), refreshMerchantMetrics()]);
+  }, [addToast, refreshCatalog, refreshMerchantMetrics]);
+
   const toggleTrafficSimulator = useCallback(() => {
     setTrafficSimulatorRunning((prev) => {
       const next = !prev;
@@ -693,6 +709,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         isLoadingProducts,
         refreshCatalog,
         updateProductStock,
+        resetDemoInventory,
         triggerFlashDrop,
         addNewProduct,
         joinWaitlist,

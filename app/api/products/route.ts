@@ -12,6 +12,9 @@ export async function GET() {
     await reconcileExpiredReservations();
 
     const products = await prisma.product.findMany({
+      where: {
+        slug: { startsWith: 'ff-prod-' },
+      },
       include: {
         variants: {
           include: {

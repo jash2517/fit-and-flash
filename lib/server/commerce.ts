@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { prisma, ensureDbReady, withDbWriteLock } from './prisma';
-import { ensureSeeded } from './seed';
+import { ensureSeeded, distributeStockAcrossSizes } from './seed';
+import { INITIAL_PRODUCTS } from '@/data/initialProducts';
 
 export class DomainError extends Error {
   constructor(
@@ -14,6 +15,7 @@ export class DomainError extends Error {
 }
 
 const RESERVATION_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const SIMULATOR_RESERVATION_TTL_MS = 60 * 1000; // 1 minute for synthetic simulator locks
 const SEEDED_DROP_ROLL_MS = 3 * 60 * 60 * 1000; // 3 hours
 
 /**
@@ -111,7 +113,8 @@ export async function reserveVariantStock(input: ReserveInput) {
 
   const source = input.source ?? 'WEB';
   const now = new Date();
-  const expiresAt = new Date(now.getTime() + RESERVATION_TTL_MS);
+  const ttlMs = source === 'SIMULATOR' ? SIMULATOR_RESERVATION_TTL_MS : RESERVATION_TTL_MS;
+  const expiresAt = new Date(now.getTime() + ttlMs);
 
   return withDbWriteLock(() => prisma.$transaction(async (tx) => {
     if (input.idempotencyKey) {
@@ -620,4 +623,140 @@ export async function approveReturnToVault(returnId: string, merchantId: string)
 
     return { returnRequest: { ...existing, status: 'MERCHANT_APPROVED' }, vaultListing, deduplicated: false };
   }));
+}
+
+/**
+ * Restores all seeded `ff-prod-*` products to their initial demo stock counts,
+ * statuses, and active countdown timers while preserving any active WEB shopper locks.
+ */
+export async function resetDemoInventory(actorId: string) {
+  await ensureSeeded();
+  const now = new Date();
+
+  return withDbWriteLock(() => prisma.$transaction(async (tx) => {
+    const simUser = await tx.user.findUnique({
+      where: { email: 'sim-bot@fitandflash.internal' },
+      select: { id: true },
+    });
+
+    if (simUser) {
+      await tx.reservation.updateMany({
+        where: { userId: simUser.id, status: 'ACTIVE' },
+        data: { status: 'EXPIRED' },
+      });
+    }
+
+    const seededBySlug = new Map(INITIAL_PRODUCTS.map((p) => [p.id, p]));
+    const dbProducts = await tx.product.findMany({
+      where: { slug: { startsWith: 'ff-prod-' } },
+      include: { variants: true },
+    });
+
+    const activeWebReservations = await tx.reservation.groupBy({
+      by: ['variantId'],
+      where: {
+        status: 'ACTIVE',
+        expiresAt: { gt: now },
+        ...(simUser ? { userId: { not: simUser.id } } : {}),
+      },
+      _sum: { quantity: true },
+    });
+    const activeWebMap = new Map(
+      activeWebReservations.map((r) => [r.variantId, r._sum.quantity ?? 0])
+    );
+
+    let productsUpdated = 0;
+    let variantsUpdated = 0;
+
+    for (const dbProd of dbProducts) {
+      const template = seededBySlug.get(dbProd.slug);
+      if (!template) continue;
+
+      const sizes = dbProd.variants.map((v) => v.size);
+      const targetStocks = distributeStockAcrossSizes(template.stockCount, sizes);
+
+      let totalRestoredStock = 0;
+      for (let i = 0; i < dbProd.variants.length; i++) {
+        const v = dbProd.variants[i];
+        const heldByWeb = activeWebMap.get(v.id) ?? 0;
+        const targetQty = Math.max(0, (targetStocks[i] ?? 0) - heldByWeb);
+        const delta = targetQty - v.availableStock;
+        totalRestoredStock += targetQty;
+
+        if (delta !== 0) {
+          await tx.productVariant.update({
+            where: { id: v.id },
+            data: { availableStock: targetQty },
+          });
+          await tx.inventoryLedger.create({
+            data: {
+              variantId: v.id,
+              action: 'RESTOCK',
+              delta,
+              actorId,
+              referenceId: dbProd.id,
+              note: `Demo inventory reset for ${dbProd.title} (${v.size})`,
+            },
+          });
+          variantsUpdated += 1;
+        }
+      }
+
+      const nextStatus =
+        template.status === 'local-vault'
+          ? 'local-vault'
+          : totalRestoredStock > 0
+          ? 'live'
+          : 'sold-out';
+
+      await tx.product.update({
+        where: { id: dbProd.id },
+        data: {
+          status: nextStatus,
+          dropEndTime: new Date(now.getTime() + (template.countdownSeconds || 7200) * 1000),
+        },
+      });
+      productsUpdated += 1;
+    }
+
+    // Also restore any sold-out Local Vault listings so demo vault items are available
+    const vaultProducts = await tx.product.findMany({
+      where: { slug: { startsWith: 'ff-vault-' } },
+      include: { variants: true },
+    });
+    for (const vp of vaultProducts) {
+      let restored = false;
+      for (const v of vp.variants) {
+        const heldByWeb = activeWebMap.get(v.id) ?? 0;
+        const targetQty = Math.max(0, 1 - heldByWeb);
+        if (v.availableStock !== targetQty) {
+          await tx.productVariant.update({
+            where: { id: v.id },
+            data: { availableStock: targetQty },
+          });
+          variantsUpdated += 1;
+          restored = true;
+        }
+      }
+      if (restored || vp.status !== 'local-vault') {
+        await tx.product.update({
+          where: { id: vp.id },
+          data: { status: 'local-vault' },
+        });
+        productsUpdated += 1;
+      }
+    }
+
+    await tx.liveEvent.create({
+      data: {
+        userLabel: 'Merchant Ops',
+        action: 'DEMO_RESET',
+        details: `Restored ${productsUpdated} seeded drops (${variantsUpdated} variants) to initial demo stock`,
+        status: 'info',
+        source: 'WEB',
+      },
+    });
+
+    return { productsUpdated, variantsUpdated };
+  }, { timeout: 30000, maxWait: 10000 }));
 }

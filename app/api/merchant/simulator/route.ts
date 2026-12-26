@@ -74,7 +74,8 @@ export async function POST(req: NextRequest) {
         });
         reserved += 1;
 
-        // 50% of simulator locks proceed to simulated checkout
+        // 50% of simulator locks proceed to simulated checkout, then immediately release
+        // the synthetic unit back so simulator bursts don't deplete public storefront stock
         if (idx % 2 === 0) {
           await checkoutReservation({
             reservationId: reservation.id,
@@ -85,6 +86,27 @@ export async function POST(req: NextRequest) {
             source: 'SIMULATOR',
           });
           checkedOut += 1;
+
+          await prisma.$transaction(async (tx) => {
+            await tx.productVariant.update({
+              where: { id: target.id },
+              data: { availableStock: { increment: 1 } },
+            });
+            await tx.inventoryLedger.create({
+              data: {
+                variantId: target.id,
+                action: 'RELEASE',
+                delta: 1,
+                actorId: simUser.id,
+                referenceId: reservation.id,
+                note: 'Simulator stock isolation: restored synthetic checkout unit',
+              },
+            });
+            await tx.product.updateMany({
+              where: { id: target.productId, status: 'sold-out' },
+              data: { status: 'live' },
+            });
+          });
         }
       } catch {
         conflicts += 1;

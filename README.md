@@ -189,6 +189,14 @@ sequenceDiagram
 4. **Hyperlocal Reverse Logistics:** Returns are scanned via webcam barcode verification and routed to local metro hubs (Bengaluru, Mumbai, Delhi NCR) for express 24h re-delivery at a 10% discount.
 5. **Merchant Telemetry & Simulation:** Merchants monitor live concurrency metrics and can stress-test inventory contention using the built-in bot traffic generator.
 
+### Core Real-Time Workflow (Frontend → Backend → Database)
+
+1. **Instant Storefront Hydration (`AppContext` + `/api/products`):** The React frontend renders immediately with initial drop metadata and hydrates live variant stock from `GET /api/products`, which queries PostgreSQL via Prisma 6 and reconciles any expired 10-minute locks.
+2. **Stateless Auth & Role Enforcement (`lib/server/auth.ts`):** Every protected action verifies an HMAC-SHA256 signed `HttpOnly` cookie (`ff_session_v2`), separating `SHOPPER` and `MERCHANT` capabilities across serverless API routes.
+3. **Atomic Stock Lock & Ledger (`POST /api/reservations`):** Clicking **Lock & Buy** runs a single PostgreSQL transaction that decrements `ProductVariant.availableStock` only if stock is `> 0`, creates an `ACTIVE` `Reservation` with a 10-minute `expiresAt` timestamp, and logs an `InventoryLedger` entry.
+4. **Checkout & Order Settlement (`POST /api/reservations/[id]/checkout`):** Completing UPI, Card, or COD payment atomically marks the reservation `CONSUMED`, creates the `Order` record, and emits a `LiveEvent` for real-time Merchant Ops telemetry.
+5. **Real-Time Merchant Ops & Simulator (`/api/merchant/metrics` & `/api/merchant/simulator`):** The Merchant Console polls live active locks, net revenue (in IST `Asia/Kolkata`), and activity events directly from PostgreSQL, while the Traffic Simulator runs synthetic lock/checkout bursts without permanently draining public storefront stock.
+
 ---
 
 ## Future Improvements

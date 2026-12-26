@@ -89,17 +89,6 @@ export default function ProductCard({ product }: ProductCardProps) {
             )}
           </div>
 
-          {/* Bottom Countdown Overlay */}
-          {isLive && remainingSecs > 0 && (
-            <div className="absolute bottom-2 left-2 right-2 px-2.5 py-1 rounded-full bg-black/85 backdrop-blur-md border border-white/10 flex items-center justify-between font-mono text-[11px]">
-              <span className="text-[#86868b] flex items-center gap-1">
-                <Clock className="w-3 h-3 text-[#00d959]" />
-                Closes in:
-              </span>
-              <span className="text-[#00d959] font-bold">{countdownFormatted}</span>
-            </div>
-          )}
-
           {/* Local Hub Location */}
           {isVault && product.hubLocation && (
             <div className="absolute bottom-2 left-2 right-2 px-2.5 py-1 rounded-full bg-black/90 backdrop-blur-md border border-white/10 flex items-center gap-1.5 font-mono text-[10px] text-[#86868b]">
