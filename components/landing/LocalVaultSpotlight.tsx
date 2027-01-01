@@ -66,7 +66,7 @@ export default function LocalVaultSpotlight() {
             </h2>
 
             <p data-reveal className="text-sm text-zinc-300 font-sans leading-relaxed">
-              Tag-verified returns stay in your city hub (Bengaluru, Mumbai, Delhi NCR) instead of shipping cross-country—unlocking 24-hour express dispatch and an instant 10% hub discount.
+              A hyperlocal returns and redistribution workflow prototype—keeping tag-verified returns in your city hub (Bengaluru, Mumbai, Delhi NCR) with a proposed 24-hour express dispatch target and a 10% hub discount.
             </p>
           </div>
 

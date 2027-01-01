@@ -7,7 +7,7 @@ import ToastContainer from '@/components/ui/ToastContainer';
 export const metadata: Metadata = {
   title: 'Fit&Flash — Kinetic Streetwear Drops & 3D Fit Studio',
   description:
-    'Transactional 10-minute stock locks, interactive 3D volumetric fit biometrics, Local Vault 24h express returns, and Merchant Ops telemetry.',
+    'Transactional 10-minute stock locks, interactive 3D fit visualization with heuristic fit estimates, Local Vault return-routing prototype, and Merchant Ops telemetry.',
   keywords: ['streetwear', 'flash drop', '3d fit studio', 'local vault', 'zero oversell'],
 };
 

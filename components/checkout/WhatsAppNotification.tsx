@@ -37,7 +37,7 @@ export default function WhatsAppNotification() {
                 </span>
               </div>
               <span className="text-[10px] text-[#00a884] font-mono">
-                Official WhatsApp Channel
+                Simulated Order Notification Preview
               </span>
             </div>
           </div>

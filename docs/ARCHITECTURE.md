@@ -3,10 +3,10 @@
 > This blueprint describes the original browser-local prototype. For the current PostgreSQL setup and reservation flow, see the [README](../README.md#how-it-works).
 
 ## 1. System Overview
-Fit&Flash is structured as a monolithic Next.js (App Router) application utilizing React, TypeScript, and Tailwind CSS. State management is handled through React Context combined with robust localStorage persistence to simulate concurrent multi-user interactions (Shopper A, Shopper B, Merchant) and real-time background traffic simulation.
+Fit&Flash is structured as a full-stack Next.js (App Router) application utilizing React, TypeScript, Tailwind CSS, Prisma 6, and Neon PostgreSQL. Client state is synchronized with Next.js Serverless API Routes (`app/api/**/route.ts`) and stateless HMAC-SHA256 signed `HttpOnly` session cookies (`ff_session_v2`), enabling multi-role interactions (Shopper A, Shopper B, Merchant) and real-time background traffic simulation against a shared database.
 
 ```
-[ Public Storefront / Local Vault ] <---> [ React Context / LocalStorage State Store ] <---> [ Merchant Ops Console ]
+[ Public Storefront / Local Vault ] <---> [ Next.js API Routes + Prisma 6 ] <---> [ Neon PostgreSQL ] <---> [ Merchant Ops Console ]
                ^                                            ^                                       ^
                |                                            |                                       |
      [ 3D Fit Studio (R3F/Three.js) ]             [ 10-Min Atomic Locks ]                [ Live Traffic Simulator ]
@@ -17,7 +17,7 @@ Fit&Flash is structured as a monolithic Next.js (App Router) application utilizi
 - **Styling:** Tailwind CSS with custom color tokens and font overrides.
 - **3D Graphics:** Three.js / React Three Fiber (`@react-three/fiber`, `@react-three/drei` or Three.js canvas) for interactive garment wireframes.
 - **Icons:** `lucide-react`.
-- **State & Persistence:** React Context + `localStorage` / IndexedDB simulation layer.
+- **State & Persistence:** React Context + Next.js Serverless API Routes + Prisma 6 + Neon PostgreSQL (`ff_session_v2` signed cookies).
 
 ## 3. Project Structure
 ```text
@@ -82,7 +82,7 @@ fit-and-flash/
 - Role switcher modal simulates secure authentication between Shopper (A and B) and Merchant views with instant state persistence.
 
 ## 8. External Integrations
-- None required (fully self-contained mock environment).
+- `DATABASE_URL` (Neon PostgreSQL connection string) and `SESSION_SECRET` (HMAC-SHA256 session signing key).
 
 ## 9. Configuration and Deployment
 - Zero-config setup: `npm install && npm run dev`. Deployable on Vercel or any static/SSR Next.js hosting provider.

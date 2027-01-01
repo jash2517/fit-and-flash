@@ -20,7 +20,7 @@ The brand aesthetic merges high-energy streetwear hype with playful, rounded neo
 
 ### Non-Goals
 - Production banking integrations (payments are fully simulated via interactive QR codes and tokenized inputs).
-- Enterprise multi-tenant database clusters (persistence is handled via LocalStorage / IndexedDB mock layers).
+- Enterprise multi-tenant database clusters (persistence is handled via a single-tenant Neon PostgreSQL database with Prisma 6).
 
 ## 4. Feature Specifications
 - **F-01: Public Storefront & Live Drops Feed**
@@ -61,7 +61,7 @@ The brand aesthetic merges high-energy streetwear hype with playful, rounded neo
 ## 7. Acceptance Criteria
 - 3D Fit Studio correctly morphs mesh and updates tension zones when sliders are manipulated.
 - Stock locks expire precisely after 10 minutes if checkout is incomplete.
-- Switching between Shopper and Merchant roles retains state across page refreshes via localStorage.
+- Switching between Shopper and Merchant roles retains state across page refreshes via signed `HttpOnly` session cookies (`ff_session_v2`) and PostgreSQL.
 - Traffic simulator successfully simulates concurrent shopper actions and updates merchant charts in real time.
 
 ## 8. Future Scope

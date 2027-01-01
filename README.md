@@ -32,13 +32,13 @@ https://www.veed.io/view/09254cbd-cbb2-49b6-81b1-05d706bae8d5?panel=share&source
 
 ## Key Features
 
-- **Interactive 3D Fit Studio:** Manipulate body sliders (chest, waist, height, foot dimensions) with real-time Three.js mesh morphing and tension heatmaps.
-- **10-Minute Zero-Oversell Stock Locks:** Reserves drop inventory atomically upon clicking "Lock & Buy" with a live sticky countdown timer.
-- **Hyperlocal "Local Vault" Hubs:** Routes verified returns to metro hubs (Bengaluru, Mumbai, Delhi NCR) for express 24-hour re-delivery at a 10% discount.
-- **Simulated Indian Payment Stack:** Instant UPI QR generation (GPay/PhonePe), tokenized card inputs, and Cash on Delivery with OTP verification.
-- **Automated WhatsApp Order Updates:** Slide-over notification drawer delivering instant order receipts and tracking codes upon checkout.
-- **Webcam Security Tag Scanner:** Built-in scanner interface simulating barcode and RFID tag verification for instant return authorization.
-- **Merchant Ops Console & Traffic Simulator:** Real-time KPI telemetry (active locks, drop-off, revenue) with a background bot generator simulating 50 to 500+ concurrent shoppers.
+- **Interactive 3D Fit Studio:** Manipulate body sliders (chest, waist, height, foot dimensions) with procedurally generated Three.js wireframe shapes and tension heatmaps — an interactive 3D fit visualisation with heuristic fit estimates and a deterministic size-chart fit score (not a scientifically validated fit prediction).
+- **10-Minute Atomic Stock Locks:** Atomic 10-minute inventory reservation backed by PostgreSQL conditional stock decrements within a Prisma transaction, designed to prevent overselling under concurrent reservation requests with a live sticky countdown timer.
+- **Hyperlocal "Local Vault" Hubs (Prototype):** Hyperlocal returns and redistribution prototype simulating metro hub routing (Bengaluru, Mumbai, Delhi NCR) with a proposed 24-hour re-delivery target at a 10% hub discount.
+- **Simulated Indian Payment Stack:** Demo checkout supporting simulated UPI QR (GPay/PhonePe), card inputs, and Cash on Delivery with demo OTP verification.
+- **Simulated WhatsApp-Style Order Updates:** In-app slide-over notification drawer delivering simulated order receipts and tracking codes upon checkout.
+- **Simulated Return-Tag Verification:** Timed in-app tag verification simulator (not physical webcam barcode/RFID hardware verification) for return authorization.
+- **Merchant Ops Console & Traffic Simulator:** Real-time KPI telemetry (active locks, drop-off, revenue) paired with a database-backed traffic and inventory contention simulator that dispatches capped synthetic shopper bursts (up to 10 requests per burst).
 - **Dual-Role Session Switcher:** Seamlessly toggle between Shopper (A/B) and Merchant roles with synchronized persistent state.
 
 ---
@@ -96,7 +96,7 @@ https://www.veed.io/view/09254cbd-cbb2-49b6-81b1-05d706bae8d5?panel=share&source
    npm run build
    ```
 
-5. Open [http://localhost:3000](http://localhost:3000) in your browser.
+6. Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ### Production Build
 
@@ -186,7 +186,7 @@ sequenceDiagram
 1. **Browsing & 3D Fitting:** Shoppers explore limited drops and customize sizing using the interactive Three.js 3D Fit Studio to preview tension zones before purchase.
 2. **Atomic Inventory Locking:** Initiating checkout locks the item atomically for 10 minutes, preventing race conditions and cart sniping.
 3. **Frictionless Settlement:** Payments are simulated via dynamic UPI QR, card tokenization, or COD with OTP verification, triggering an automated WhatsApp receipt.
-4. **Hyperlocal Reverse Logistics:** Returns are scanned via webcam barcode verification and routed to local metro hubs (Bengaluru, Mumbai, Delhi NCR) for express 24h re-delivery at a 10% discount.
+4. **Hyperlocal Reverse Logistics (Prototype):** Returns use simulated tag verification and route to local metro hubs (Bengaluru, Mumbai, Delhi NCR) with a proposed 24h re-delivery target at a 10% discount.
 5. **Merchant Telemetry & Simulation:** Merchants monitor live concurrency metrics and can stress-test inventory contention using the built-in bot traffic generator.
 
 ### Core Real-Time Workflow (Frontend → Backend → Database)

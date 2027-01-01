@@ -111,7 +111,7 @@ export default function ReturnTagScanModal() {
                 <div className="text-center space-y-1.5">
                   <Camera className="w-6 h-6 text-zinc-400 mx-auto" />
                   <p className="text-[10px] text-zinc-400">
-                    Point camera at original garment tag
+                    Run simulated tag verification
                   </p>
                 </div>
               )}
@@ -129,14 +129,14 @@ export default function ReturnTagScanModal() {
                 <div className="text-center space-y-1.5">
                   <CheckCircle2 className="w-8 h-8 text-[#CCFF00] mx-auto" />
                   <p className="text-[10px] text-[#CCFF00] font-bold">
-                    Tag Verified Genuine!
+                    Simulated Tag Verification Complete
                   </p>
                 </div>
               )}
             </div>
 
             <div className="absolute bottom-2 right-2 text-[9px] text-zinc-400 bg-black/60 px-2 py-0.5 rounded">
-              Camera Simulator
+              Tag Verification Simulator
             </div>
           </div>
 
@@ -162,7 +162,7 @@ export default function ReturnTagScanModal() {
             <Zap className="w-4 h-4 fill-white" />
             <span>
               {scanStep === 'idle'
-                ? '[Simulate Tag Scan]'
+                ? 'Simulate Tag Verification'
                 : scanStep === 'scanning'
                 ? 'Verifying Tag Authenticity...'
                 : 'Verified! Routing to Hub...'}
