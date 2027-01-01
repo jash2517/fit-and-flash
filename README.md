@@ -24,8 +24,8 @@
 
 ### 🎬 Product Demo Video
 
-<!--<video src="public/fit&flash demo.mp4" controls width="100%"></video>-->
-https://www.veed.io/view/09254cbd-cbb2-49b6-81b1-05d706bae8d5?panel=share&source=landingPage
+
+https://github.com/user-attachments/assets/f937ba10-702d-4e5a-b8e3-2a68c44a57f2
 
 > *Watch how the 3D Fit Studio, 10-minute atomic stock reservation, and Local Vault return workflow operate in real-time.*
 ---
